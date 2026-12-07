@@ -1275,6 +1275,7 @@ class ImageView(QWidget):
         self.btn_close.clicked.connect(self.exit_requested.emit)
         self.btn_close.hide()
         self._close_on = False
+        self._last_mouse_gpos = QPointF()
         self._close_timer = QTimer(self, singleShot=True, interval=CLOSE_BUTTON_MS)
         self._close_timer.timeout.connect(self.btn_close.hide)
         self.setMouseTracking(True)   # a mouse move shows the ✕ too
@@ -1826,7 +1827,9 @@ class ImageView(QWidget):
     mouseDoubleClickEvent = mousePressEvent   # second press of a double click
 
     def mouseMoveEvent(self, e):
-        if not self._from_touch(e):
+        gp = e.globalPosition()
+        if not self._from_touch(e) and gp != self._last_mouse_gpos:
+            self._last_mouse_gpos = gp     # (Windows also sends moves for a still cursor)
             self.poke_close_button()
         if self._mouse_down and not self._from_touch(e):
             self._update_drag(e.position())
