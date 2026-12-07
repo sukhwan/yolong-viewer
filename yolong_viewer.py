@@ -1104,7 +1104,7 @@ class ImageView(QWidget):
             "QToolButton{background:rgba(0,0,0,110);color:white;border:none;"
             "border-radius:26px;padding-bottom:6px;}"
             "QToolButton:hover{background:rgba(0,0,0,170);}")
-        b.clicked.connect(lambda: self.animate_nav(direction))
+        b.clicked.connect(lambda: self.step_nav(direction))
         return b
 
     def _update_buttons(self):
@@ -1326,8 +1326,18 @@ class ImageView(QWidget):
         ms = 120 + int(160 * min(1.0, abs(target - dx0) / max(1, self.width())))
         self._animate(ms, step, done)
 
+    def step_nav(self, direction):
+        """Previous / next photo at once, no slide (arrow buttons, keyboard, wheel).
+        Only a swipe (and the slideshow's slide transition) slides."""
+        if self.mode is not None:
+            return
+        self._finish_anim()
+        if (direction < 0 and not self.has_prev) or (direction > 0 and not self.has_next):
+            return
+        self.request_nav.emit(direction)
+
     def animate_nav(self, direction):
-        """Slide to the previous / next photo (arrow buttons, keyboard)."""
+        """Slide to the previous / next photo (slideshow "slide" transition)."""
         if self.mode is not None:
             return
         self._finish_anim()
@@ -1577,7 +1587,7 @@ class ImageView(QWidget):
                 self._wheel_acc = 0            # direction changed
             self._wheel_acc += delta
             if abs(self._wheel_acc) >= 120:    # one notch (touchpads send smaller steps)
-                self.animate_nav(-1 if self._wheel_acc > 0 else +1)
+                self.step_nav(-1 if self._wheel_acc > 0 else +1)
                 self._wheel_acc = 0
         e.accept()
 
@@ -1873,8 +1883,8 @@ class MainWindow(QMainWindow):
         tb.addAction(self._action("ⓘ", self.show_about, ["F1"], tip=tr("about_tip")))
 
     def _build_shortcuts(self):
-        self._action("Previous", lambda: self.view.animate_nav(-1), ["Left", "PgUp", "Backspace"], i18n=False)
-        self._action("Next", lambda: self.view.animate_nav(+1), ["Right", "PgDown", "Space"], i18n=False)
+        self._action("Previous", lambda: self.view.step_nav(-1), ["Left", "PgUp", "Backspace"], i18n=False)
+        self._action("Next", lambda: self.view.step_nav(+1), ["Right", "PgDown", "Space"], i18n=False)
         self._action("First", lambda: self.go(0), ["Home"], i18n=False)
         self._action("Last", lambda: self.go(len(self.files) - 1), ["End"], i18n=False)
         self._action("Zoom in", lambda: self.view.zoom_by(1.25), ["+", "=", "Ctrl+="], i18n=False)
