@@ -141,6 +141,7 @@ TAP_NAV_ZONE = 1 / 3     # tap in the left / right third: previous / next photo 
 LONG_PRESS_TIME = 0.6    # s a finger must rest to open the menu (it opens when lifted)
 MENU_AFTER_HOLD_MS = 150 # menu opens this long after the finger is lifted
 HOLD_CLICK_GUARD = 1.0   # s after lifting: right clicks are Windows' long press emulation
+CLOSE_BUTTON_MS = 3000   # full screen ✕ stays this long after the last touch / mouse move
 SLIDE_SECONDS = (1, 2, 3, 4, 5, 10, 15, 20, 30, 60)
 THUMB_SIZE = QSize(96, 72)
 THUMB_AHEAD = 40         # thumbnails loaded beyond each side of the visible strip
@@ -276,6 +277,8 @@ TEXT = {
                        "Not available with two pages side by side (Settings > Two pages side by side > Off)"),
     "m_language": ("언어 (Language)", "Language (언어)"),
     "m_wrap": ("맨 처음/마지막으로 이어서 넘기기", "Wrap around (last → first)"),
+    "m_exit_fs": ("⛶ 전체 화면 끝내기", "⛶ Leave full screen"),
+    "exit_fs_tip": ("전체 화면 끝내기 (Esc)", "Leave full screen (Esc)"),
     "m_tap_nav": ("탭해서 넘기기", "Tap to turn"),
     "m_tap_off": ("끄기", "Off"),
     "m_tap_sides": ("화면 왼쪽/오른쪽을 눌러 이전/다음 사진", "Left / right side: previous / next photo"),
@@ -1186,6 +1189,7 @@ class Entry:
 class ImageView(QWidget):
     request_nav = Signal(int)          # -1 previous, +1 next
     tapped = Signal()                  # single tap / click
+    exit_requested = Signal()          # the full screen ✕
     menu_requested = Signal(QPoint)    # right click / long press, global position
     zoom_changed = Signal(float)       # percent of real pixels
 
@@ -1253,6 +1257,40 @@ class ImageView(QWidget):
         self.btn_next = self._make_nav_button("›", +1)
         self._update_buttons()
 
+        # full screen: ✕ in the top right corner, shown for a few seconds on every touch
+        self.btn_close = QToolButton(self)
+        self.btn_close.setText("✕")
+        f = QFont()
+        f.setPointSize(16)
+        self.btn_close.setFont(f)
+        self.btn_close.setFixedSize(52, 52)
+        self.btn_close.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.btn_close.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_close.setStyleSheet(
+            "QToolButton{background:rgba(0,0,0,130);color:white;border:none;border-radius:26px;}"
+            "QToolButton:hover{background:rgba(0,0,0,190);}")
+        self.btn_close.clicked.connect(self.exit_requested.emit)
+        self.btn_close.hide()
+        self._close_on = False
+        self._close_timer = QTimer(self, singleShot=True, interval=CLOSE_BUTTON_MS)
+        self._close_timer.timeout.connect(self.btn_close.hide)
+        self.setMouseTracking(True)   # a mouse move shows the ✕ too
+
+    def set_close_button(self, on):
+        """Full screen on / off: the ✕ shows now, and again whenever the screen is touched."""
+        self._close_on = on
+        if on:
+            self.poke_close_button()
+        else:
+            self._close_timer.stop()
+            self.btn_close.hide()
+
+    def poke_close_button(self):
+        if self._close_on:
+            self.btn_close.show()
+            self.btn_close.raise_()
+            self._close_timer.start()
+
     # ---- nav buttons --------------------------------------------------
     def _make_nav_button(self, text, direction):
         b = QToolButton(self)
@@ -1278,6 +1316,7 @@ class ImageView(QWidget):
         y = (self.height() - self.btn_prev.height()) // 2
         self.btn_prev.move(12, y)
         self.btn_next.move(self.width() - self.btn_next.width() - 12, y)
+        self.btn_close.move(self.width() - self.btn_close.width() - 16, 16)
         # zoomed in at the old size? (at the new, smaller size a fitted photo would look
         # zoomed, e.g. when the bars come back in full screen, and stay too big)
         old = e.oldSize()
@@ -1703,7 +1742,7 @@ class ImageView(QWidget):
         return super().event(e)
 
     def _button_at(self, pos):
-        for b in (self.btn_prev, self.btn_next):
+        for b in (self.btn_close, self.btn_prev, self.btn_next):
             if b.isVisible() and b.geometry().contains(pos.toPoint()):
                 return b
         return None
@@ -1721,7 +1760,9 @@ class ImageView(QWidget):
             if len(e.points()) == 1 and self._button_at(pos):
                 self._btn_touch = self._button_at(pos)
                 self._btn_pos = pos
+                self.poke_close_button()
                 return
+            self.poke_close_button()  # (after the check: a hidden ✕ can't be touched)
             self._btn_touch = None
             self._gesture_start(pos)
             if len(e.points()) == 1:
@@ -1770,6 +1811,7 @@ class ImageView(QWidget):
     def mousePressEvent(self, e):
         if e.button() != Qt.MouseButton.LeftButton or self._from_touch(e):
             return
+        self.poke_close_button()
         self._mouse_down = True
         self.setCursor(Qt.CursorShape.ClosedHandCursor)
         self._gesture_start(e.position())
@@ -1778,6 +1820,8 @@ class ImageView(QWidget):
     mouseDoubleClickEvent = mousePressEvent   # second press of a double click
 
     def mouseMoveEvent(self, e):
+        if not self._from_touch(e):
+            self.poke_close_button()
         if self._mouse_down and not self._from_touch(e):
             self._update_drag(e.position())
 
@@ -1990,6 +2034,9 @@ class MainWindow(QMainWindow):
         self.view = ImageView()
         self.view.request_nav.connect(lambda d: self.go(self._step(self.index, d)))
         self.view.tapped.connect(self._on_tap)
+        self.view.exit_requested.connect(self._escape)   # full screen ✕: like Esc
+        self.view.btn_close.setToolTip(tr("exit_fs_tip"))
+        self._tr_reg(self.view.btn_close.setToolTip, "exit_fs_tip")
         self.view.menu_requested.connect(self.show_menu)
         self.view.zoom_changed.connect(self._on_zoom)
 
@@ -2144,6 +2191,8 @@ class MainWindow(QMainWindow):
     def _build_menu(self):
         self.menu = QMenu(self)
         self.menu.installEventFilter(self)       # (Windows' long press right click)
+        self.m_exit_fs = self._menu_action(tr("m_exit_fs"), self.toggle_fullscreen, "Esc")
+        self.m_exit_fs_sep = self.menu.addSeparator()   # both shown in full screen only
         self.m_open = self._menu_action(tr("m_open"), self.open_dialog, "Ctrl+O")
         self.menu.addSeparator()
         self._build_slide_menu()
@@ -2361,6 +2410,8 @@ class MainWindow(QMainWindow):
 
     def show_menu(self, gpos):
         has = 0 <= self.index < len(self.files)
+        self.m_exit_fs.setVisible(self.isFullScreen())
+        self.m_exit_fs_sep.setVisible(self.isFullScreen())
         self.m_slide.setText(tr("m_slide_stop") if self.slideshow_running() else tr("m_slide_start"))
         self.m_slide.setEnabled(len(self.files) > 1 or self.slideshow_running())
         self.m_print.setEnabled(has)
@@ -3258,6 +3309,7 @@ class MainWindow(QMainWindow):
             self._was_maximized = self.isMaximized()
             self._set_bars(False)
             self.showFullScreen()
+        self.view.set_close_button(self.isFullScreen())
         self.view.setFocus()
 
     def show_about(self):

@@ -30,7 +30,7 @@ The program starts in the language you chose in the installer (Korean or English
 | Small photos: actual size or enlarged to fit the window | Menu > Settings > Small photos | Right click > Settings > Small photos |
 | Rotate 90° right / left (on screen only; turn on **Settings > Save to the file right away when rotating** to also save it to the file) | ⟲ Left / ⟳ Right, Menu > Rotate 90° left / right | R (right), L or Shift+R (left) |
 | Save the rotation to the file (JPEG: lossless, only the EXIF orientation changes; PNG / BMP: rewritten) | Menu > Save rotation to file | Right click > Save rotation to file |
-| Full screen | ⛶ Full screen; in full screen a single tap (with Tap to turn: in the middle third, or beside the photo) shows/hides the toolbar | F11 / F, Esc to leave |
+| Full screen | ⛶ Full screen; in full screen a single tap (with Tap to turn: in the middle third, or beside the photo) shows/hides the toolbar. To leave: tap the ✕ in the top right corner (it shows for a few seconds whenever you touch the screen), or touch and hold > Leave full screen | F11 / F, Esc to leave |
 | Thumbnail strip | ▦ Thumbnails; scroll the strip with your finger | T |
 | Background: dark gray, black, gray, white, or a checkerboard under transparent images | Menu > Settings > Background | Right click > Settings > Background |
 | First / last photo | | Home / End |
