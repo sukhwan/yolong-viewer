@@ -158,6 +158,13 @@ TEXT = {
     "m_wheel": ("마우스 휠", "Mouse wheel"),
     "m_wheel_zoom": ("확대 / 축소", "Zoom in / out"),
     "m_wheel_nav": ("이전 / 다음 사진 (Ctrl+휠: 확대)", "Previous / next photo (Ctrl+wheel: zoom)"),
+    "m_sort": ("정렬", "Sort by"),
+    "m_sort_name": ("이름", "Name"),
+    "m_sort_mtime": ("수정한 날짜", "Date modified"),
+    "m_sort_taken": ("촬영 날짜", "Date taken"),
+    "m_sort_size": ("파일 크기", "File size"),
+    "m_sort_asc": ("오름차순", "Ascending"),
+    "m_sort_desc": ("내림차순", "Descending"),
     "m_language": ("언어 (Language)", "Language (언어)"),
     "m_wrap": ("맨 처음/마지막으로 이어서 넘기기", "Wrap around (last → first)"),
     "info_title": ("파일 정보 - {name}", "File info - {name}"),
@@ -269,6 +276,92 @@ def supported_exts():
 
 def natural_key(name):
     return [int(t) if t.isdigit() else t.lower() for t in re.split(r"(\d+)", name)]
+
+
+def _tiff_date(t):
+    """DateTimeOriginal (else DateTime) 'YYYY:MM:DD HH:MM:SS' from TIFF/EXIF data."""
+    if t[:2] not in (b"II", b"MM"):
+        return None
+    bo = "little" if t[:2] == b"II" else "big"
+    u16 = lambda o: int.from_bytes(t[o:o + 2], bo)
+    u32 = lambda o: int.from_bytes(t[o:o + 4], bo)
+
+    def entries(ifd):
+        if not 0 < ifd < len(t) - 2:
+            return {}
+        out = {}
+        for k in range(min(u16(ifd), 500)):
+            e = ifd + 2 + 12 * k
+            if e + 12 > len(t):
+                break
+            out[u16(e)] = e
+        return out
+
+    def ascii_at(e):
+        n = u32(e + 4)
+        off = e + 8 if n <= 4 else u32(e + 8)
+        v = t[off:off + n].split(b"\0")[0].decode("ascii", "replace").strip()
+        return v if re.match(r"\d{4}:\d\d:\d\d \d\d:\d\d:\d\d", v) and not v.startswith("0000") else None
+
+    try:
+        ifd0 = entries(u32(4))
+        if 0x8769 in ifd0:
+            exif = entries(u32(ifd0[0x8769] + 8))
+            if 0x9003 in exif and (v := ascii_at(exif[0x9003])):
+                return v
+        if 0x0132 in ifd0:
+            return ascii_at(ifd0[0x0132])
+    except (ValueError, IndexError):
+        pass
+    return None
+
+
+def exif_date(path):
+    """Date taken from the start of a JPEG or TIFF based file (fast: 64 KB read), or None."""
+    try:
+        with open(path, "rb") as f:
+            data = f.read(65536)
+    except OSError:
+        return None
+    if data[:2] in (b"II", b"MM"):                 # TIFF, CR2, NEF, ARW, DNG, ...
+        return _tiff_date(data)
+    if data[:2] != b"\xff\xd8":
+        return None
+    i = 2
+    while i + 4 <= len(data) and data[i] == 0xFF:
+        marker, size = data[i + 1], int.from_bytes(data[i + 2:i + 4], "big")
+        if marker == 0xE1 and data[i + 4:i + 10] == b"Exif\0\0":
+            return _tiff_date(data[i + 10:i + 2 + size])
+        if marker in (0xDA, 0xD9):
+            break
+        i += 2 + size
+    return None
+
+
+SORT_KEYS = ("name", "mtime", "taken", "size")
+
+
+def sort_files(files, by="name", desc=False):
+    """Sort paths by name (natural), date modified, date taken or size; ties by name."""
+    def stat(f):
+        try:
+            return os.stat(f)
+        except OSError:
+            return None
+
+    def key(f):
+        name = natural_key(os.path.basename(f))
+        if by == "name":
+            return (name,)
+        st = stat(f)
+        if by == "size":
+            return (st.st_size if st else 0, name)
+        mtime = st.st_mtime if st else 0
+        if by == "taken":
+            d = exif_date(f) or datetime.datetime.fromtimestamp(mtime).strftime("%Y:%m:%d %H:%M:%S")
+            return (d, name)
+        return (mtime, name)
+    return sorted(files, key=key, reverse=desc)
 
 
 def same_path(a, b):
@@ -1257,6 +1350,10 @@ class MainWindow(QMainWindow):
         self.slide_timer = QTimer(self, singleShot=True)
         self.slide_timer.timeout.connect(self._slide_next)
         self._i18n = []               # (setter, key, kwargs) for a live language change
+        self.sort_by = self.settings.value("sort", "name")
+        if self.sort_by not in SORT_KEYS:
+            self.sort_by = "name"
+        self.sort_desc = self.settings.value("sort_desc", False, type=bool)
         self._slide_queue = []        # random order: paths still to show
         self._slide_started_random = False
         self._slide_on = False
@@ -1433,6 +1530,7 @@ class MainWindow(QMainWindow):
         self.m_wrap.toggled.connect(self._set_wrap)
         self.menu.addAction(self.m_wrap)
         self._build_wheel_menu()
+        self._build_sort_menu()
         self._build_lang_menu()
         self.menu.addSeparator()
         self.m_about = self._menu_action(tr("m_about"), self.show_about, "F1")
@@ -1481,7 +1579,13 @@ class MainWindow(QMainWindow):
         """Submenu of radio items [(value, text_key)], saved in QSettings."""
         sm = self.menu.addMenu(tr(title_key))
         self._tr_reg(sm.setTitle, title_key)
+        self._radio_group(sm, setting, default, choices, apply)
+        return sm
+
+    def _radio_group(self, sm, setting, default, choices, apply, initial=True):
         cur = self.settings.value(setting, default)
+        if isinstance(default, bool):
+            cur = str(cur).lower() in ("true", "1")
         if cur not in [v for v, _ in choices]:
             cur = default
         grp = QActionGroup(sm)
@@ -1495,14 +1599,45 @@ class MainWindow(QMainWindow):
                 apply(value)
             a.triggered.connect(chosen)
             sm.addAction(a)
-        apply(cur)
-        return sm
+        if initial:
+            apply(cur)
 
     def _build_wheel_menu(self):
         def apply(v):
             self.view.wheel_nav = v == "nav"
         self.wheel_menu = self._radio_menu("m_wheel", "wheel", "zoom",
                                            [("zoom", "m_wheel_zoom"), ("nav", "m_wheel_nav")], apply)
+
+    def _build_sort_menu(self):
+        sm = self.menu.addMenu(tr("m_sort"))
+        self._tr_reg(sm.setTitle, "m_sort")
+        self._radio_group(sm, "sort", "name", [(k, "m_sort_" + k) for k in SORT_KEYS],
+                          lambda v: self.set_sort(by=v), initial=False)
+        sm.addSeparator()
+        self._radio_group(sm, "sort_desc", False, [(False, "m_sort_asc"), (True, "m_sort_desc")],
+                          lambda v: self.set_sort(desc=v), initial=False)
+        self.sort_menu = sm
+
+    def set_sort(self, by=None, desc=None):
+        """Re-sort the open folder, staying on the same photo."""
+        if by is not None:
+            self.sort_by = by
+        if desc is not None:
+            self.sort_desc = bool(desc)
+        if not self.files:
+            return
+        current = self.files[self.index]
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            self.files = sort_files(self.files, self.sort_by, self.sort_desc)
+        finally:
+            QApplication.restoreOverrideCursor()
+        self.pos = {f: i for i, f in enumerate(self.files)}
+        self._slide_queue = []
+        i = self.pos[current]
+        self._fill_thumbs(i)
+        self.index = -1
+        self.go(i)
 
     def _build_lang_menu(self):
         lm = self.menu.addMenu(tr("m_language"))
@@ -1573,8 +1708,7 @@ class MainWindow(QMainWindow):
         except OSError as err:
             QMessageBox.warning(self, APP_NAME, tr("cant_read_folder", err=err))
             return
-        names.sort(key=natural_key)
-        files = [os.path.join(folder, n) for n in names]
+        files = sort_files([os.path.join(folder, n) for n in names], self.sort_by, self.sort_desc)
         if target and not any(same_path(target, f) for f in files):
             files.append(target)          # unusual extension: still try to open it
         if not files:
