@@ -36,7 +36,7 @@ from PySide6.QtGui import (
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import (
     QApplication, QDialog, QDialogButtonBox, QFileDialog, QInputDialog, QLineEdit, QLabel, QListView, QListWidget,
-    QListWidgetItem, QMainWindow, QMenu, QMessageBox, QScroller, QSizePolicy,
+    QListWidgetItem, QMainWindow, QMenu, QMessageBox, QProgressDialog, QScroller, QSizePolicy,
     QTextBrowser, QToolBar, QToolButton, QVBoxLayout, QWidget,
 )
 
@@ -246,6 +246,10 @@ TEXT = {
     "m_settings": ("설정", "Settings"),
     "m_language": ("언어 (Language)", "Language (언어)"),
     "m_wrap": ("맨 처음/마지막으로 이어서 넘기기", "Wrap around (last → first)"),
+    "m_subfolders": ("하위 폴더의 사진도 함께 보기", "Include photos in subfolders"),
+    "scanning": ("하위 폴더에서 사진을 찾는 중... {n}장", "Looking for photos in subfolders... {n} found"),
+    "scan_stopped": ("찾기를 멈췄습니다: 찾은 {n}장만 열었습니다", "Search stopped: opened the {n} photos found so far"),
+    "too_many": ("사진이 너무 많아 처음 {n}장만 열었습니다", "Too many photos: only the first {n} were opened"),
     "m_single": ("열려 있는 창에서 사진 열기 (새 창 띄우지 않기)", "Open photos in the window already open"),
     "info_title": ("파일 정보 - {name}", "File info - {name}"),
     "close": ("닫기", "Close"),
@@ -438,7 +442,8 @@ def sort_files(files, by="name", desc=False):
             return None
 
     def key(f):
-        name = natural_key(os.path.basename(f))
+        # folder first: with subfolders, each folder's photos stay together
+        name = (natural_key(os.path.dirname(f)), natural_key(os.path.basename(f)))
         if by == "name":
             return (name,)
         st = stat(f)
@@ -450,6 +455,55 @@ def sort_files(files, by="name", desc=False):
             return (d, name)
         return (mtime, name)
     return sorted(files, key=key, reverse=desc)
+
+
+MAX_FILES = 50000          # a whole drive opened with subfolders: stop here
+SKIP_DIRS = {"$recycle.bin", "system volume information"}
+
+
+def list_photos(folder, exts, subfolders=False, limit=MAX_FILES, progress=None):
+    """(paths, cut): image files in folder, and below it when subfolders is on
+    (hidden / system folders skipped). cut is True when `limit` was reached or
+    progress(count) - called after each folder - returned False (cancelled).
+    Raises OSError if `folder` itself can't be read."""
+    def is_photo(e):
+        try:
+            return e.is_file() and os.path.splitext(e.name)[1].lower() in exts
+        except OSError:
+            return False
+
+    if not subfolders:
+        with os.scandir(folder) as it:
+            return [e.path for e in it if is_photo(e)], False
+    out, stack = [], [folder]
+    while stack:
+        d = stack.pop()
+        try:
+            with os.scandir(d) as it:
+                entries = list(it)
+        except OSError:
+            if d == folder:
+                raise
+            continue
+        subs = []
+        for e in entries:
+            if is_photo(e):
+                out.append(e.path)
+                continue
+            try:
+                if (not e.is_dir(follow_symlinks=False) or e.is_junction()
+                        or e.name.startswith(".") or e.name.lower() in SKIP_DIRS
+                        or getattr(e.stat(follow_symlinks=False), "st_file_attributes", 0) & 0x6):
+                    continue          # 0x2 hidden, 0x4 system
+            except OSError:
+                continue
+            subs.append(e.path)
+        if len(out) >= limit:
+            return out[:limit], True
+        if progress is not None and not progress(len(out)):
+            return out, True
+        stack.extend(sorted(subs, key=lambda x: natural_key(os.path.basename(x)), reverse=True))
+    return out, False
 
 
 def same_path(a, b):
@@ -1627,6 +1681,8 @@ class MainWindow(QMainWindow):
         if self.sort_by not in SORT_KEYS:
             self.sort_by = "name"
         self.sort_desc = self.settings.value("sort_desc", False, type=bool)
+        self.subfolders = self.settings.value("subfolders", False, type=bool)
+        self._scanning = False        # listing subfolders (its progress window is open)
         self._slide_queue = []        # random order: paths still to show
         self._slide_started_random = False
         self._slide_on = False
@@ -1816,6 +1872,8 @@ class MainWindow(QMainWindow):
         self.m_wrap.setChecked(self.settings.value("wrap", False, type=bool))
         self.m_wrap.toggled.connect(self._set_wrap)
         om.addAction(self.m_wrap)
+        self.m_subfolders = self._check_option("m_subfolders", "subfolders", False,
+                                               self._set_subfolders)
         self.m_single = self._check_option("m_single", "single_window", False,
                                            lambda on: on and self.start_instance_server())
         om.addSeparator()
@@ -2013,22 +2071,61 @@ class MainWindow(QMainWindow):
         if path:
             self.open_path(path)
 
-    def open_path(self, path):
+    def open_path(self, path, folder=None):
+        """Open a photo (its folder becomes the list) or a folder. `folder`: list this
+        folder instead of the photo's own (a photo in a subfolder of it)."""
         path = os.path.abspath(path)
         if os.path.isdir(path):
             folder, target = path, None
         elif os.path.isfile(path):
-            folder, target = os.path.dirname(path), path
+            folder, target = folder or os.path.dirname(path), path
         else:
             QMessageBox.warning(self, APP_NAME, tr("not_found", path=path))
             return
-        try:
-            names = [e.name for e in os.scandir(folder)
-                     if e.is_file() and os.path.splitext(e.name)[1].lower() in self.exts]
-        except OSError as err:
-            QMessageBox.warning(self, APP_NAME, tr("cant_read_folder", err=err))
+        if self._scanning:
             return
-        files = sort_files([os.path.join(folder, n) for n in names], self.sort_by, self.sort_desc)
+        error, dlg, progress = None, None, None
+        if self.subfolders:           # can take long (a whole drive): show progress, allow cancel
+            dlg = QProgressDialog(tr("scanning", n=0), tr("cancel"), 0, 0, self)
+            dlg.setWindowTitle(APP_NAME)
+            dlg.setWindowModality(Qt.WindowModality.WindowModal)
+            dlg.setMinimumDuration(2 ** 30)       # shown by us below, not by its own timer
+            dlg.setAutoClose(False)
+            dlg.setAutoReset(False)
+            dlg.hide()
+            t0, last = time.time(), [0.0]
+
+            def progress(n):
+                now = time.time()
+                if now - last[0] >= 0.1:
+                    last[0] = now
+                    if not dlg.isVisible() and now - t0 >= 0.4:
+                        dlg.show()
+                        if wait_cursor:
+                            wait_cursor.pop()
+                            QApplication.restoreOverrideCursor()   # normal cursor over Cancel
+                    dlg.setLabelText(tr("scanning", n=f"{n:,}"))
+                    QApplication.processEvents()
+                return not dlg.wasCanceled()
+        self._scanning = True
+        wait_cursor = [True]
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            found, cut = list_photos(folder, self.exts, self.subfolders, progress=progress)
+            files = sort_files(found, self.sort_by, self.sort_desc)
+        except OSError as err:
+            error = err
+        finally:
+            if wait_cursor:
+                QApplication.restoreOverrideCursor()
+            self._scanning = False
+            stopped = dlg is not None and dlg.wasCanceled()
+            if dlg is not None:
+                dlg.close()
+                dlg.deleteLater()
+        if error is not None:
+            QMessageBox.warning(self, APP_NAME, tr("cant_read_folder", err=error))
+            return
         if target and not any(same_path(target, f) for f in files):
             files.append(target)          # unusual extension: still try to open it
         if not files:
@@ -2055,6 +2152,32 @@ class MainWindow(QMainWindow):
         self._fill_thumbs(start)
         self.index = -1
         self.go(start)
+        if stopped:
+            self.show_toast(tr("scan_stopped", n=f"{len(files):,}"), 4000)
+        elif cut:
+            self.show_toast(tr("too_many", n=f"{MAX_FILES:,}"), 4000)
+
+    def _set_subfolders(self, on):
+        """Reopen the folder with / without its subfolders, staying on the same photo."""
+        self.subfolders = on
+        if not self.files:
+            return
+        cur = self.files[self.index]
+        if not os.path.isfile(cur):
+            self.open_path(self.folder)
+        elif on:
+            self.open_path(cur, folder=self.folder)
+        else:
+            self.open_path(cur)       # the folder of the photo on screen
+
+    def _shown_name(self, path):
+        """File name, with its subfolder when subfolders are included."""
+        if self.subfolders and self.folder:
+            try:
+                return os.path.relpath(path, self.folder)
+            except ValueError:
+                pass
+        return os.path.basename(path)
 
     def _fill_thumbs(self, start):
         self._cancel_thumbs()
@@ -2196,7 +2319,7 @@ class MainWindow(QMainWindow):
             os.path.basename(self.files[i]), reset)
 
     def _update_ui(self):
-        name = os.path.basename(self.files[self.index])
+        name = self._shown_name(self.files[self.index])
         self.name_label.setText(name)
         self.name_label.setToolTip(self.files[self.index])
         self.index_label.setText(f"{self.index + 1} / {len(self.files)}")
