@@ -2003,11 +2003,7 @@ class MainWindow(QMainWindow):
         tb.addAction(self._action(tr("open"), self.open_dialog, ["Ctrl+O"], tip=tr("open_tip")))
         tb.addAction(self._action(tr("print"), self.print_photo, ["Ctrl+P"], tip=tr("print_tip")))
 
-        self.name_label = QLabel("")
-        self.name_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        self.name_label.setContentsMargins(10, 0, 10, 0)
-        tb.addWidget(self.name_label)
-        spacer = QWidget()
+        spacer = QWidget()                        # the file name is in the window title
         spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         tb.addWidget(spacer)
 
@@ -2727,8 +2723,6 @@ class MainWindow(QMainWindow):
     def _update_ui(self):
         pages = self._unit(self.index)
         name = self._unit_name()
-        self.name_label.setText(name)
-        self.name_label.setToolTip(self.pdf or "\n".join(self.files[k] for k in pages))
         shown = "–".join(str(k + 1) for k in (pages[0], pages[-1])[:len(pages)])
         self.index_label.setText(f"{shown} / {len(self.files)}")
         self.setWindowTitle(f"{name} - {APP_NAME}")
@@ -2959,8 +2953,6 @@ class MainWindow(QMainWindow):
         self.index = -1
         self.view.set_images(None, None, None, (0, 0, 0), False, False, "", True)
         self.view.set_message(tr("no_photos"))
-        self.name_label.setText("")
-        self.name_label.setToolTip("")
         self.index_label.setText("")
         self.zoom_label.setText("")
         self.setWindowTitle(APP_NAME)
