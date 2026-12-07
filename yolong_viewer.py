@@ -142,6 +142,7 @@ TEXT = {
     "m_confirm_delete": ("삭제 시 확인 묻기", "Ask before deleting"),
     "m_copy": ("클립보드로 복사", "Copy to clipboard"),
     "copied": ("클립보드에 복사했습니다", "Copied to the clipboard"),
+    "m_language": ("언어 (Language)", "Language (언어)"),
     "m_wrap": ("맨 처음/마지막으로 이어서 넘기기", "Wrap around (last → first)"),
     "info_title": ("파일 정보 - {name}", "File info - {name}"),
     "close": ("닫기", "Close"),
@@ -207,14 +208,31 @@ _lang = None
 
 
 def ui_lang():
+    """'ko' or 'en': YOLONG_LANG, else the choice saved in the menu (the installer
+    stores the setup language there), else the Windows language."""
     global _lang
     if _lang is None:
         forced = os.environ.get("YOLONG_LANG", "").lower()
+        saved = str(QSettings(ORG_NAME, ORG_NAME).value("language", "") or "").lower()
         if forced in ("ko", "en"):
             _lang = forced
+        elif saved in ("ko", "en"):
+            _lang = saved
         else:
             _lang = "ko" if QLocale.system().language() == QLocale.Language.Korean else "en"
     return _lang
+
+
+def set_ui_lang(lang):
+    global _lang
+    _lang = lang
+    QSettings(ORG_NAME, ORG_NAME).setValue("language", lang)
+
+
+def text_key(text):
+    """TEXT key whose current-language text is `text` (None if there is none)."""
+    i = 0 if ui_lang() == "ko" else 1
+    return next((k for k, v in TEXT.items() if v[i] == text and "{" not in v[i]), None)
 
 
 def tr(key, **kw):
@@ -1212,6 +1230,7 @@ class MainWindow(QMainWindow):
         self._was_maximized = False
         self.slide_timer = QTimer(self, singleShot=True)
         self.slide_timer.timeout.connect(self._slide_next)
+        self._i18n = []               # (setter, key, kwargs) for a live language change
         self._slide_queue = []        # random order: paths still to show
         self._slide_started_random = False
         self._slide_on = False
@@ -1281,8 +1300,16 @@ class MainWindow(QMainWindow):
         set_title_bar_color(self, TITLE_BAR_COLOR, TITLE_TEXT_COLOR)
 
     # ---- UI construction ------------------------------------------------
-    def _action(self, text, slot, shortcuts=(), checkable=False, tip=None):
+    def _tr_reg(self, setter, key, **kw):
+        if key:
+            self._i18n.append((setter, key, kw))
+
+    def _action(self, text, slot, shortcuts=(), checkable=False, tip=None, i18n=True):
         a = QAction(text, self)
+        if i18n:
+            self._tr_reg(a.setText, text_key(text))
+        if tip:
+            self._tr_reg(a.setToolTip, text_key(tip))
         a.triggered.connect(slot)
         if shortcuts:
             a.setShortcuts([QKeySequence(s) for s in shortcuts])
@@ -1294,6 +1321,7 @@ class MainWindow(QMainWindow):
 
     def _build_toolbar(self):
         tb = QToolBar(tr("toolbar"))
+        self._tr_reg(tb.setWindowTitle, "toolbar")
         tb.setMovable(False)
         tb.setFloatable(False)
         tb.setContextMenuPolicy(Qt.ContextMenuPolicy.PreventContextMenu)
@@ -1336,19 +1364,20 @@ class MainWindow(QMainWindow):
         tb.addAction(self._action("ⓘ", self.show_about, ["F1"], tip=tr("about_tip")))
 
     def _build_shortcuts(self):
-        self._action("Previous", lambda: self.view.animate_nav(-1), ["Left", "PgUp", "Backspace"])
-        self._action("Next", lambda: self.view.animate_nav(+1), ["Right", "PgDown", "Space"])
-        self._action("First", lambda: self.go(0), ["Home"])
-        self._action("Last", lambda: self.go(len(self.files) - 1), ["End"])
-        self._action("Zoom in", lambda: self.view.zoom_by(1.25), ["+", "=", "Ctrl+="])
-        self._action("Zoom out", lambda: self.view.zoom_by(0.8), ["-", "Ctrl+-"])
-        self._action("Leave full screen", self._escape, ["Esc"])
-        self._action("Slideshow", self.toggle_slideshow, ["F5"])
-        self._action("File info", self.show_info, ["I"])
-        self._action("Copy", self.copy_photo, ["Ctrl+C"])
+        self._action("Previous", lambda: self.view.animate_nav(-1), ["Left", "PgUp", "Backspace"], i18n=False)
+        self._action("Next", lambda: self.view.animate_nav(+1), ["Right", "PgDown", "Space"], i18n=False)
+        self._action("First", lambda: self.go(0), ["Home"], i18n=False)
+        self._action("Last", lambda: self.go(len(self.files) - 1), ["End"], i18n=False)
+        self._action("Zoom in", lambda: self.view.zoom_by(1.25), ["+", "=", "Ctrl+="], i18n=False)
+        self._action("Zoom out", lambda: self.view.zoom_by(0.8), ["-", "Ctrl+-"], i18n=False)
+        self._action("Leave full screen", self._escape, ["Esc"], i18n=False)
+        self._action("Slideshow", self.toggle_slideshow, ["F5"], i18n=False)
+        self._action("File info", self.show_info, ["I"], i18n=False)
+        self._action("Copy", self.copy_photo, ["Ctrl+C"], i18n=False)
 
     def _menu_action(self, text, slot, shortcut=None):
         a = QAction(text, self.menu)
+        self._tr_reg(a.setText, text_key(text))
         a.triggered.connect(slot)
         if shortcut:
             a.setShortcut(QKeySequence(shortcut))   # shown only; the window action handles the key
@@ -1368,18 +1397,22 @@ class MainWindow(QMainWindow):
         self.m_delete = self._menu_action(tr("m_delete"), self.delete_photo, "Delete")
         self.menu.addSeparator()
         self.m_confirm = QAction(tr("m_confirm_delete"), self.menu, checkable=True)
+        self._tr_reg(self.m_confirm.setText, "m_confirm_delete")
         self.m_confirm.setChecked(self.settings.value("confirm_delete", True, type=bool))
         self.m_confirm.toggled.connect(lambda on: self.settings.setValue("confirm_delete", on))
         self.menu.addAction(self.m_confirm)
         self.m_wrap = QAction(tr("m_wrap"), self.menu, checkable=True)
+        self._tr_reg(self.m_wrap.setText, "m_wrap")
         self.m_wrap.setChecked(self.settings.value("wrap", False, type=bool))
         self.m_wrap.toggled.connect(self._set_wrap)
         self.menu.addAction(self.m_wrap)
+        self._build_lang_menu()
         self.menu.addSeparator()
         self.m_about = self._menu_action(tr("m_about"), self.show_about, "F1")
 
     def _build_slide_menu(self):
         sm = self.menu.addMenu(tr("m_slideshow"))
+        self._tr_reg(sm.setTitle, "m_slideshow")
         self.m_slide = QAction(tr("m_slide_start"), sm)
         self.m_slide.setShortcut(QKeySequence("F5"))
         self.m_slide.setShortcutContext(Qt.ShortcutContext.WidgetShortcut)
@@ -1394,6 +1427,7 @@ class MainWindow(QMainWindow):
         grp = QActionGroup(sm)
         for n in SLIDE_SECONDS:
             a = QAction(tr("m_seconds", n=n), grp, checkable=True)
+            self._tr_reg(a.setText, "m_seconds", n=n)
             a.setChecked(n == cur)
             a.triggered.connect(lambda _=False, n=n: self._set_slide_seconds(n))
             sm.addAction(a)
@@ -1403,16 +1437,52 @@ class MainWindow(QMainWindow):
         grp = QActionGroup(sm)
         for rnd, key in ((False, "m_in_order"), (True, "m_random")):
             a = QAction(tr(key), grp, checkable=True)
+            self._tr_reg(a.setText, key)
             a.setChecked(rnd == self.slide_random)
             a.triggered.connect(lambda _=False, rnd=rnd: self._set_slide_random(rnd))
             sm.addAction(a)
         sm.addSeparator()
 
         self.m_repeat = QAction(tr("m_repeat"), sm, checkable=True)
+        self._tr_reg(self.m_repeat.setText, "m_repeat")
         self.m_repeat.setChecked(self.settings.value("slide_repeat", False, type=bool))
         self.m_repeat.toggled.connect(lambda on: self.settings.setValue("slide_repeat", on))
         sm.addAction(self.m_repeat)
         self.slide_menu = sm
+
+    def _build_lang_menu(self):
+        lm = self.menu.addMenu(tr("m_language"))
+        self._tr_reg(lm.setTitle, "m_language")
+        grp = QActionGroup(lm)
+        self.m_langs = {}
+        for code, label in (("ko", "한국어"), ("en", "English")):
+            a = QAction(label, grp, checkable=True)     # each language in its own words
+            a.setChecked(code == ui_lang())
+            a.triggered.connect(lambda _=False, code=code: self.set_language(code))
+            lm.addAction(a)
+            self.m_langs[code] = a
+        self.lang_menu = lm
+
+    def set_language(self, code):
+        """Switch the UI language now and remember it."""
+        if code == ui_lang():
+            return
+        old = ui_lang()
+        set_ui_lang(code)
+        self.m_langs[code].setChecked(True)
+        for setter, key, kw in self._i18n:
+            setter(tr(key, **kw))
+        for key in ("drop_hint", "no_photos"):        # message shown in the empty view
+            if self.view.message == TEXT[key][0 if old == "ko" else 1]:
+                self.view.set_message(tr(key))
+        if self.info_dlg is not None:                 # rebuilt in the new language
+            was_open = self.info_dlg.isVisible()
+            self.info_dlg.close()
+            self.info_dlg.deleteLater()
+            self.info_dlg = None
+            if was_open and self.files:
+                self.show_info()
+        self.view.update()
 
     def show_menu(self, gpos):
         has = 0 <= self.index < len(self.files)

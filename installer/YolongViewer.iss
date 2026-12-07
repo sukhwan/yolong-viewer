@@ -39,6 +39,8 @@ SolidCompression=yes
 WizardStyle=modern
 ChangesAssociations=yes
 CloseApplications=yes
+; the language value below goes to the installing user's settings, also for all-users installs
+UsedUserAreasWarning=no
 
 [Languages]
 Name: "korean"; MessagesFile: "compiler:Languages\Korean.isl"
@@ -51,6 +53,9 @@ korean.ImageType=이미지
 english.AssocTask=Add {#AppName} to the "Open with" list for photos
 english.AssocGroup=File association:
 english.ImageType=Image
+; UI language of the program = language chosen in setup (until changed in its menu)
+korean.LangCode=ko
+english.LangCode=en
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
@@ -64,6 +69,8 @@ Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
 
 [Registry]
+; program settings (QSettings): start in the setup language; never overwrite the user's choice
+Root: HKCU; Subkey: "Software\YolongViewer\YolongViewer"; ValueType: string; ValueName: "language"; ValueData: "{cm:LangCode}"; Flags: createvalueifdoesntexist
 ; ProgID used by "Open with" and Default apps
 Root: HKA; Subkey: "Software\Classes\{#ProgId}"; ValueType: string; ValueName: ""; ValueData: "{cm:ImageType} ({#AppName})"; Flags: uninsdeletekey; Tasks: assoc
 Root: HKA; Subkey: "Software\Classes\{#ProgId}\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\{#AppExe},0"; Tasks: assoc
