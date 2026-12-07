@@ -1,3 +1,5 @@
-PySide6>=6.5
-pillow>=11.3
-pi-heif>=1.0
+# Versions tested for the release build. Newer versions usually work too
+# (PySide6>=6.5, pillow>=11.3, pi-heif>=1.0) when running from source.
+PySide6==6.12.0
+pillow==13.0.0
+pi-heif==1.4.0
