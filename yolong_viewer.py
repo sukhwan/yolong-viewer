@@ -39,6 +39,9 @@ __version__ = "1.0.0"
 APP_NAME = "Yolong Viewer"
 ORG_NAME = "YolongViewer"
 HOMEPAGE = "https://github.com/sukhwan/yolong-viewer"
+# assets/ sits next to this file, or inside PyInstaller's _internal folder
+BASE_DIR = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+ICON_PATH = os.path.join(BASE_DIR, "assets", "yolong.ico")
 
 BG_COLOR = QColor("#1b1b1b")
 GAP = 24                 # px between neighbouring photos while swiping
@@ -1074,9 +1077,18 @@ QListWidget::item:selected { border:2px solid #ffffff; background:transparent; }
 
 
 def main():
+    if sys.platform == "win32":
+        # own taskbar button/icon instead of grouping under python.exe
+        try:
+            import ctypes
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("sukhwan.YolongViewer")
+        except Exception:
+            pass
     app = QApplication(sys.argv)
     app.setApplicationName(APP_NAME)
     app.setOrganizationName(ORG_NAME)
+    if os.path.exists(ICON_PATH):
+        app.setWindowIcon(QIcon(ICON_PATH))
     app.setStyle("Fusion")
     app.setPalette(dark_palette())
     app.setStyleSheet(STYLE)

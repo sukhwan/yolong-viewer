@@ -9,6 +9,8 @@ set OUT=dist\YolongViewer
 
 python -m PyInstaller --noconfirm --clean --windowed --onedir ^
   --name YolongViewer ^
+  --icon assets\yolong.ico ^
+  --add-data "assets\yolong.ico;assets" ^
   --exclude-module PySide6.QtWebEngineCore ^
   --exclude-module PySide6.QtWebEngineWidgets ^
   --exclude-module PySide6.QtQml ^
