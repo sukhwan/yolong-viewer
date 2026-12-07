@@ -32,7 +32,8 @@ The program shows Korean on Korean Windows and English everywhere else.
 | Print (as shown, rotation included, fitted to the page) | 🖨 Print | Ctrl+P |
 | Delete (moves the photo to the Recycle Bin after asking) | 🗑 Delete | Delete, then Enter |
 | About | ⓘ | F1 |
-| Menu (Open, Print, Delete, About) | Touch and hold | Right click |
+| Slideshow (full screen; interval, in order / random and repeat in the menu) | Menu > Slideshow | F5, Esc to stop |
+| Menu (Open, Slideshow, Print, Delete, About) | Touch and hold | Right click |
 
 While a photo is zoomed in, swiping moves around inside the photo instead of changing it. Double tap to go back to fit, then swipe.
 

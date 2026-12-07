@@ -15,6 +15,7 @@ Usage:  python yolong_viewer.py [image file or folder]
 """
 
 import os
+import random
 import re
 import sys
 import time
@@ -25,7 +26,7 @@ from PySide6.QtCore import (
     QPoint, QSize, QSizeF, Qt, QThreadPool, QTimer, QVariantAnimation, Signal,
 )
 from PySide6.QtGui import (
-    QAction, QColor, QEventPoint, QFont, QGuiApplication, QIcon, QImage,
+    QAction, QActionGroup, QColor, QEventPoint, QFont, QGuiApplication, QIcon, QImage,
     QImageReader, QInputDevice, QKeySequence, QPainter, QPalette, QPixmap,
     QTransform,
 )
@@ -72,6 +73,7 @@ TAP_TIME = 0.35          # s a tap may last
 DOUBLE_TAP_TIME = 0.30   # s between two taps
 DOUBLE_TAP_DIST = 40     # px between two taps
 LONG_PRESS_TIME = 0.6    # s a finger must rest to open the menu
+SLIDE_SECONDS = (1, 2, 3, 4, 5, 10, 15, 20, 30, 60)
 THUMB_SIZE = QSize(96, 72)
 
 EXT_FMT = {                      # read by Qt itself
@@ -127,6 +129,13 @@ TEXT = {
     "m_print": ("인쇄…", "Print…"),
     "m_delete": ("삭제", "Delete"),
     "m_about": ("프로그램 정보", "About"),
+    "m_slideshow": ("슬라이드 쇼", "Slideshow"),
+    "m_slide_start": ("시작", "Start"),
+    "m_slide_stop": ("중지", "Stop"),
+    "m_seconds": ("{n}초", "{n} s"),
+    "m_in_order": ("순서대로", "In order"),
+    "m_random": ("랜덤하게", "Random"),
+    "m_repeat": ("반복하기", "Repeat"),
     "open_title": ("사진 열기", "Open photo"),
     "filter_images": ("이미지", "Images"),
     "filter_all": ("모든 파일", "All files"),
@@ -1059,6 +1068,12 @@ class MainWindow(QMainWindow):
         self.pending = {}             # path -> ImageTask
         self.rotations = {}           # path -> degrees (view only, not saved)
         self._was_maximized = False
+        self.slide_timer = QTimer(self, singleShot=True)
+        self.slide_timer.timeout.connect(self._slide_next)
+        self._slide_queue = []        # random order: paths still to show
+        self._slide_started_random = False
+        self._slide_on = False
+        self._slide_fs = False        # the slideshow switched to full screen
 
         screen = QGuiApplication.primaryScreen()
         sz = screen.size() * screen.devicePixelRatio()
@@ -1185,6 +1200,7 @@ class MainWindow(QMainWindow):
         self._action("Zoom in", lambda: self.view.zoom_by(1.25), ["+", "=", "Ctrl+="])
         self._action("Zoom out", lambda: self.view.zoom_by(0.8), ["-", "Ctrl+-"])
         self._action("Leave full screen", self._escape, ["Esc"])
+        self._action("Slideshow", self.toggle_slideshow, ["F5"])
 
     def _menu_action(self, text, slot, shortcut=None):
         a = QAction(text, self.menu)
@@ -1199,13 +1215,53 @@ class MainWindow(QMainWindow):
         self.menu = QMenu(self)
         self.m_open = self._menu_action(tr("m_open"), self.open_dialog, "Ctrl+O")
         self.menu.addSeparator()
+        self._build_slide_menu()
+        self.menu.addSeparator()
         self.m_print = self._menu_action(tr("m_print"), self.print_photo, "Ctrl+P")
         self.m_delete = self._menu_action(tr("m_delete"), self.delete_photo, "Delete")
         self.menu.addSeparator()
         self.m_about = self._menu_action(tr("m_about"), self.show_about, "F1")
 
+    def _build_slide_menu(self):
+        sm = self.menu.addMenu(tr("m_slideshow"))
+        self.m_slide = QAction(tr("m_slide_start"), sm)
+        self.m_slide.setShortcut(QKeySequence("F5"))
+        self.m_slide.setShortcutContext(Qt.ShortcutContext.WidgetShortcut)
+        self.m_slide.triggered.connect(self.toggle_slideshow)
+        sm.addAction(self.m_slide)
+        sm.addSeparator()
+
+        cur = self.settings.value("slide_seconds", 10, type=int)
+        if cur not in SLIDE_SECONDS:
+            cur = 10
+        self.slide_seconds = cur
+        grp = QActionGroup(sm)
+        for n in SLIDE_SECONDS:
+            a = QAction(tr("m_seconds", n=n), grp, checkable=True)
+            a.setChecked(n == cur)
+            a.triggered.connect(lambda _=False, n=n: self._set_slide_seconds(n))
+            sm.addAction(a)
+        sm.addSeparator()
+
+        self.slide_random = self.settings.value("slide_random", False, type=bool)
+        grp = QActionGroup(sm)
+        for rnd, key in ((False, "m_in_order"), (True, "m_random")):
+            a = QAction(tr(key), grp, checkable=True)
+            a.setChecked(rnd == self.slide_random)
+            a.triggered.connect(lambda _=False, rnd=rnd: self._set_slide_random(rnd))
+            sm.addAction(a)
+        sm.addSeparator()
+
+        self.m_repeat = QAction(tr("m_repeat"), sm, checkable=True)
+        self.m_repeat.setChecked(self.settings.value("slide_repeat", False, type=bool))
+        self.m_repeat.toggled.connect(lambda on: self.settings.setValue("slide_repeat", on))
+        sm.addAction(self.m_repeat)
+        self.slide_menu = sm
+
     def show_menu(self, gpos):
         has = 0 <= self.index < len(self.files)
+        self.m_slide.setText(tr("m_slide_stop") if self.slideshow_running() else tr("m_slide_start"))
+        self.m_slide.setEnabled(len(self.files) > 1 or self.slideshow_running())
         self.m_print.setEnabled(has)
         self.m_delete.setEnabled(has)
         self.menu.popup(gpos)
@@ -1245,6 +1301,7 @@ class MainWindow(QMainWindow):
 
         if any(os.path.splitext(f)[1].lower() in PIL_EXTS for f in files):
             ensure_pil()              # before any worker needs Pillow
+        self.stop_slideshow()
         self.pool.clear()
         self.thumb_pool.clear()
         self.cache.clear()
@@ -1295,6 +1352,8 @@ class MainWindow(QMainWindow):
         self._trim_cache()
         self._push_view(reset=True)
         self._update_ui()
+        if self._slide_on:
+            self.slide_timer.start(self.slide_seconds * 1000)
 
     def _request(self, i, prio):
         if not 0 <= i < len(self.files):
@@ -1498,8 +1557,84 @@ class MainWindow(QMainWindow):
             lab.setOpenExternalLinks(True)
         box.exec()
 
+    # ---- slideshow --------------------------------------------------------
+    def slideshow_running(self):
+        return self._slide_on
+
+    def _set_slide_seconds(self, n):
+        self.slide_seconds = n
+        self.settings.setValue("slide_seconds", n)
+        if self._slide_on:
+            self.slide_timer.start(n * 1000)
+
+    def _set_slide_random(self, rnd):
+        self.slide_random = rnd
+        self.settings.setValue("slide_random", rnd)
+        self._slide_queue = []
+        self._slide_started_random = False
+
+    def toggle_slideshow(self):
+        if self._slide_on:
+            self.stop_slideshow()
+        else:
+            self.start_slideshow()
+
+    def start_slideshow(self):
+        if len(self.files) < 2:
+            return
+        self._slide_on = True
+        self._slide_queue = []
+        self._slide_started_random = False
+        self._slide_fs = not self.isFullScreen()
+        if self._slide_fs:
+            self.toggle_fullscreen()
+        self.slide_timer.start(self.slide_seconds * 1000)
+
+    def stop_slideshow(self):
+        if not self._slide_on:
+            return
+        self._slide_on = False
+        self.slide_timer.stop()
+        if self._slide_fs and self.isFullScreen():
+            self.toggle_fullscreen()
+        self._slide_fs = False
+
+    def _slide_target(self):
+        """Index of the next photo, or None when the show is over."""
+        n = len(self.files)
+        if n < 2:
+            return None
+        if not self.slide_random:
+            if self.index + 1 < n:
+                return self.index + 1
+            return 0 if self.m_repeat.isChecked() else None
+        current = self.files[self.index] if 0 <= self.index < n else None
+        self._slide_queue = [f for f in self._slide_queue if f in self.pos]   # deleted files
+        if not self._slide_queue:
+            if self._slide_started_random and not self.m_repeat.isChecked():
+                return None
+            self._slide_started_random = True
+            self._slide_queue = [f for f in self.files if f != current]
+            random.shuffle(self._slide_queue)
+        return self.pos[self._slide_queue.pop()]
+
+    def _slide_next(self):
+        if not self._slide_on:
+            return
+        i = self._slide_target()
+        if i is None:
+            self.stop_slideshow()
+            return
+        if i == self.index + 1 and not self.view.is_zoomed():
+            self.view.animate_nav(+1)
+        else:
+            self.go(i)
+        self.slide_timer.start(self.slide_seconds * 1000)
+
     def _escape(self):
-        if self.isFullScreen():
+        if self._slide_on:
+            self.stop_slideshow()
+        elif self.isFullScreen():
             self.toggle_fullscreen()
 
     def _on_tap(self):
