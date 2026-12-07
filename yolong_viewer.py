@@ -139,6 +139,7 @@ TEXT = {
     "m_random": ("랜덤하게", "Random"),
     "m_repeat": ("반복하기", "Repeat"),
     "m_info": ("파일 정보 / EXIF", "File info / EXIF"),
+    "m_confirm_delete": ("삭제 시 확인 묻기", "Ask before deleting"),
     "info_title": ("파일 정보 - {name}", "File info - {name}"),
     "close": ("닫기", "Close"),
     "i_file": ("파일", "File"),
@@ -1361,6 +1362,11 @@ class MainWindow(QMainWindow):
         self.m_print = self._menu_action(tr("m_print"), self.print_photo, "Ctrl+P")
         self.m_delete = self._menu_action(tr("m_delete"), self.delete_photo, "Delete")
         self.menu.addSeparator()
+        self.m_confirm = QAction(tr("m_confirm_delete"), self.menu, checkable=True)
+        self.m_confirm.setChecked(self.settings.value("confirm_delete", True, type=bool))
+        self.m_confirm.toggled.connect(lambda on: self.settings.setValue("confirm_delete", on))
+        self.menu.addAction(self.m_confirm)
+        self.menu.addSeparator()
         self.m_about = self._menu_action(tr("m_about"), self.show_about, "F1")
 
     def _build_slide_menu(self):
@@ -1608,21 +1614,22 @@ class MainWindow(QMainWindow):
 
     # ---- delete -------------------------------------------------------------
     def delete_photo(self):
-        """Move the current photo to the Recycle Bin (after asking)."""
+        """Move the current photo to the Recycle Bin (asking first unless turned off)."""
         if not self.files:
             return
         path = self.files[self.index]
         name = os.path.basename(path)
-        box = QMessageBox(self)
-        box.setIcon(QMessageBox.Icon.Question)
-        box.setWindowTitle(tr("delete_title"))
-        box.setText(tr("delete_ask", name=name))
-        yes = box.addButton(tr("delete_btn"), QMessageBox.ButtonRole.AcceptRole)
-        box.addButton(tr("cancel"), QMessageBox.ButtonRole.RejectRole)
-        box.setDefaultButton(yes)            # Delete, Enter: quick when sorting photos
-        box.exec()
-        if box.clickedButton() is not yes:
-            return
+        if self.m_confirm.isChecked():
+            box = QMessageBox(self)
+            box.setIcon(QMessageBox.Icon.Question)
+            box.setWindowTitle(tr("delete_title"))
+            box.setText(tr("delete_ask", name=name))
+            yes = box.addButton(tr("delete_btn"), QMessageBox.ButtonRole.AcceptRole)
+            box.addButton(tr("cancel"), QMessageBox.ButtonRole.RejectRole)
+            box.setDefaultButton(yes)        # Delete, Enter: quick when sorting photos
+            box.exec()
+            if box.clickedButton() is not yes:
+                return
         result = QFile.moveToTrash(path)
         ok = result[0] if isinstance(result, tuple) else bool(result)
         if not ok or os.path.exists(path):
