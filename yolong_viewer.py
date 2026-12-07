@@ -181,6 +181,11 @@ TEXT = {
                        "A file name can't contain any of these characters:\n\\ / : * ? \" < > |"),
     "rename_exists": ("같은 이름의 파일이 이미 있습니다:\n{name}", "A file with this name already exists:\n{name}"),
     "rename_failed": ("이름을 바꾸지 못했습니다:\n{err}", "Couldn't rename the file:\n{err}"),
+    "m_save_rot": ("회전한 상태로 저장", "Save rotation to file"),
+    "rot_saved": ("회전을 파일에 저장했습니다", "Rotation saved to the file"),
+    "rot_unsupported": ("이 형식은 회전을 저장할 수 없습니다 (JPEG, PNG, BMP만 가능)",
+                        "Rotation can't be saved for this format (JPEG, PNG and BMP only)"),
+    "rot_failed": ("회전을 저장하지 못했습니다:\n{err}", "Couldn't save the rotation:\n{err}"),
     "m_copy": ("클립보드로 복사", "Copy to clipboard"),
     "copied": ("클립보드에 복사했습니다", "Copied to the clipboard"),
     "m_wheel": ("마우스 휠", "Mouse wheel"),
@@ -546,6 +551,107 @@ def _read_raw(path, thumb=None):
         orient = _jpeg_orientation(jpg) or raw_orient
         return _apply_orientation(img, orient) if orient > 1 else img
     return QImage()
+
+
+# EXIF orientation as (mirrored, degrees clockwise) applied in that order
+ORIENT_OPS = {1: (False, 0), 2: (True, 0), 3: (False, 180), 4: (True, 180),
+              5: (True, 270), 6: (False, 90), 7: (True, 90), 8: (False, 270)}
+ROT_SAVE_EXTS = {".jpg", ".jpeg", ".jpe", ".jfif", ".png", ".bmp"}
+
+
+def rotated_orientation(o, degrees):
+    """EXIF orientation after turning the photo `degrees` more clockwise."""
+    mirrored, rot = ORIENT_OPS.get(o, (False, 0))
+    want = (mirrored, (rot + degrees) % 360)
+    return next(k for k, v in ORIENT_OPS.items() if v == want)
+
+
+def _jpeg_exif_segment(data):
+    """(start, end) of the EXIF APP1 segment, and where a new one may go."""
+    if data[:2] != bytes([0xFF, 0xD8]):
+        return None, 2
+    i, insert_at = 2, 2
+    while i + 4 <= len(data) and data[i] == 0xFF:
+        marker = data[i + 1]
+        size = int.from_bytes(data[i + 2:i + 4], "big")
+        if marker == 0xE1 and data[i + 4:i + 10] == b"Exif" + bytes(2):
+            return (i, i + 2 + size), insert_at
+        if marker == 0xE0:
+            insert_at = i + 2 + size          # after JFIF APP0
+        if marker in (0xDA, 0xD9) or not 0xE0 <= marker <= 0xEF and marker != 0xFE:
+            break
+        i += 2 + size
+    return None, insert_at
+
+
+def jpeg_with_orientation(data, o):
+    """JPEG bytes with EXIF orientation `o`; the image data is not touched (lossless)."""
+    seg, insert_at = _jpeg_exif_segment(data)
+    if seg is not None:
+        t0 = seg[0] + 10                       # TIFF header inside the segment
+        t = data[t0:seg[1]]
+        if t[:2] in (b"II", b"MM"):
+            bo = "little" if t[:2] == b"II" else "big"
+            ifd = int.from_bytes(t[4:8], bo)
+            n = int.from_bytes(t[ifd:ifd + 2], bo)
+            for k in range(n):
+                e = ifd + 2 + 12 * k
+                if int.from_bytes(t[e:e + 2], bo) == 0x0112:      # patch the value in place
+                    out = bytearray(data)
+                    out[t0 + e + 8:t0 + e + 10] = o.to_bytes(2, bo)
+                    return bytes(out)
+    # no orientation tag yet: write the EXIF block again with it (needs Pillow)
+    if not ensure_pil():
+        raise OSError("Pillow is needed for this file")
+    from PIL import Image
+    exif = Image.Exif()
+    if seg is not None:
+        exif.load(data[seg[0] + 4:seg[1]])
+    exif[0x0112] = o
+    payload = exif.tobytes()                   # starts with Exif header
+    if len(payload) + 2 > 0xFFFF:
+        raise OSError("EXIF block too large")
+    app1 = bytes([0xFF, 0xE1]) + (len(payload) + 2).to_bytes(2, "big") + payload
+    if seg is not None:
+        return data[:seg[0]] + app1 + data[seg[1]:]
+    return data[:insert_at] + app1 + data[insert_at:]
+
+
+def save_rotation(path, degrees):
+    """Turn the file itself `degrees` clockwise. JPEG: EXIF orientation only (lossless);
+    PNG / BMP: pixels are rewritten. Writes a temporary file, then replaces the original."""
+    ext = os.path.splitext(path)[1].lower()
+    tmp = path + ".yolong-tmp"
+    try:
+        if ext in (".png", ".bmp"):
+            reader = QImageReader(path)
+            reader.setAutoTransform(True)
+            img = reader.read()
+            if img.isNull():
+                raise OSError(reader.errorString())
+            if not img.transformed(QTransform().rotate(degrees)).save(tmp, ext[1:].upper()):
+                raise OSError("write failed")
+            del reader                         # release the file before replacing it
+        else:
+            with open(path, "rb") as f:
+                data = f.read()
+            seg, _ = _jpeg_exif_segment(data)
+            old = 1
+            if seg is not None:
+                old = _tiff_orientation(data[seg[0] + 10:seg[1]]) or 1
+            with open(tmp, "wb") as f:
+                f.write(jpeg_with_orientation(data, rotated_orientation(old, degrees)))
+        for attempt in range(20):              # a thumbnail loader may have it open briefly
+            try:
+                os.replace(tmp, path)
+                break
+            except PermissionError:
+                if attempt == 19:
+                    raise
+                time.sleep(0.05)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
 
 
 def read_image(path, thumb=None):
@@ -1619,6 +1725,7 @@ class MainWindow(QMainWindow):
         self._build_slide_menu()
         self.m_info = self._menu_action(tr("m_info"), self.show_info, "I")
         self.m_copy = self._menu_action(tr("m_copy"), self.copy_photo, "Ctrl+C")
+        self.m_save_rot = self._menu_action(tr("m_save_rot"), self.save_rotation)
         self.m_wallpaper = self._menu_action(tr("m_wallpaper"), self.set_as_wallpaper)
         self.m_explorer = self._menu_action(tr("m_explorer"), self.show_in_explorer, "Ctrl+E")
         self.menu.addSeparator()
@@ -1802,6 +1909,7 @@ class MainWindow(QMainWindow):
         self.m_wallpaper.setEnabled(self._print_image() is not None)
         self.m_delete.setEnabled(has)
         self.m_rename.setEnabled(has)
+        self.m_save_rot.setEnabled(has and self._rot(self.index) != 0)
         self.menu.popup(gpos)
 
     # ---- opening --------------------------------------------------------
@@ -2243,6 +2351,38 @@ class MainWindow(QMainWindow):
         path = self.files[self.index]
         self.rotations[path] = (self.rotations.get(path, 0) + 90) % 360
         self._push_view(reset=False)
+
+    def save_rotation(self):
+        """Write the view rotation into the file (menu: Save rotation to file)."""
+        if not self.files:
+            return
+        path = self.files[self.index]
+        rot = self._rot(self.index)
+        if not rot:
+            return
+        if os.path.splitext(path)[1].lower() not in ROT_SAVE_EXTS:
+            QMessageBox.information(self, APP_NAME, tr("rot_unsupported"))
+            return
+        e = self.cache.get(path)
+        if e is not None and e.animated:
+            QMessageBox.information(self, APP_NAME, tr("rot_unsupported"))
+            return
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            save_rotation(path, rot)
+        except Exception as err:
+            QApplication.restoreOverrideCursor()
+            QMessageBox.warning(self, APP_NAME, tr("rot_failed", err=err))
+            return
+        QApplication.restoreOverrideCursor()
+        # the file is now turned: show it unrotated, from a fresh decode
+        self.rotations.pop(path, None)
+        if e is not None and e.ok:
+            self.cache[path] = Entry(e.full.transformed(QTransform().rotate(rot)),
+                                     e.preview.transformed(QTransform().rotate(rot)))
+        self.thumb_pool.start(ThumbTask(path, self.signals))
+        self._push_view(reset=True)
+        self.show_toast(tr("rot_saved"))
 
     def _on_zoom(self, pct):
         self.zoom_label.setText(f"{round(pct)}%" if self.files else "")

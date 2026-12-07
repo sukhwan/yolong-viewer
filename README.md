@@ -28,6 +28,7 @@ The program starts in the language you chose in the installer (Korean or English
 | Zoom ↔ fit to window | Double tap | Double click, 0 (fit) |
 | Small photos: actual size or enlarged to fit the window | Menu > Small photos | Right click > Small photos |
 | Rotate (view only, the file is not changed) | ⟳ Rotate | R |
+| Save the rotation to the file (JPEG: lossless, only the EXIF orientation changes; PNG / BMP: rewritten) | Menu > Save rotation to file | Right click > Save rotation to file |
 | Full screen | ⛶ Full screen; in full screen a single tap shows/hides the toolbar | F11 / F, Esc to leave |
 | Thumbnail strip | ▦ Thumbnails; scroll the strip with your finger | T |
 | Background: dark gray, black, gray, white, or a checkerboard under transparent images | Menu > Background | Right click > Background |
