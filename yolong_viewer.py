@@ -22,7 +22,7 @@ from collections import OrderedDict
 
 from PySide6.QtCore import (
     QEasingCurve, QEvent, QFile, QLocale, QObject, QPointF, QRectF, QRunnable, QSettings,
-    QSize, QSizeF, Qt, QThreadPool, QTimer, QVariantAnimation, Signal,
+    QPoint, QSize, QSizeF, Qt, QThreadPool, QTimer, QVariantAnimation, Signal,
 )
 from PySide6.QtGui import (
     QAction, QColor, QEventPoint, QFont, QGuiApplication, QIcon, QImage,
@@ -31,7 +31,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QApplication, QFileDialog, QLabel, QListView, QListWidget,
-    QListWidgetItem, QMainWindow, QMessageBox, QScroller, QSizePolicy,
+    QListWidgetItem, QMainWindow, QMenu, QMessageBox, QScroller, QSizePolicy,
     QToolBar, QToolButton, QVBoxLayout, QWidget,
 )
 
@@ -71,6 +71,7 @@ TAP_MOVE = 12            # px a tap may move
 TAP_TIME = 0.35          # s a tap may last
 DOUBLE_TAP_TIME = 0.30   # s between two taps
 DOUBLE_TAP_DIST = 40     # px between two taps
+LONG_PRESS_TIME = 0.6    # s a finger must rest to open the menu
 THUMB_SIZE = QSize(96, 72)
 
 EXT_FMT = {                      # read by Qt itself
@@ -122,6 +123,10 @@ TEXT = {
     "cancel": ("취소", "Cancel"),
     "delete_failed": ("휴지통으로 보내지 못했습니다:\n{name}",
                       "Couldn't move the photo to the Recycle Bin:\n{name}"),
+    "m_open": ("열기…", "Open…"),
+    "m_print": ("인쇄…", "Print…"),
+    "m_delete": ("삭제", "Delete"),
+    "m_about": ("프로그램 정보", "About"),
     "open_title": ("사진 열기", "Open photo"),
     "filter_images": ("이미지", "Images"),
     "filter_all": ("모든 파일", "All files"),
@@ -472,6 +477,7 @@ class Entry:
 class ImageView(QWidget):
     request_nav = Signal(int)          # -1 previous, +1 next
     tapped = Signal()                  # single tap / click
+    menu_requested = Signal(QPoint)    # right click / long press, global position
     zoom_changed = Signal(float)       # percent of real pixels
 
     def __init__(self, parent=None):
@@ -509,6 +515,9 @@ class ImageView(QWidget):
         self._single_tap_timer = QTimer(self, singleShot=True,
                                         interval=int(DOUBLE_TAP_TIME * 1000))
         self._single_tap_timer.timeout.connect(self.tapped.emit)
+        self._long_press_timer = QTimer(self, singleShot=True,
+                                        interval=int(LONG_PRESS_TIME * 1000))
+        self._long_press_timer.timeout.connect(self._on_long_press)
 
         self._anim = None
         self._anim_step = None
@@ -760,6 +769,7 @@ class ImageView(QWidget):
     def _update_drag(self, pos):
         if (pos - self._tap_pos).manhattanLength() > TAP_MOVE:
             self._tap_valid = False
+            self._long_press_timer.stop()
         d = pos - self._last
         self._last = QPointF(pos)
         now = time.perf_counter()
@@ -802,6 +812,7 @@ class ImageView(QWidget):
             self._animate_swipe(0.0, 0)
 
     def _begin_pinch(self, a, b):
+        self._long_press_timer.stop()
         self.swipe_dx = 0.0
         self.mode = "pinch"
         self._tap_valid = False
@@ -825,6 +836,7 @@ class ImageView(QWidget):
         self.update()
 
     def _end_gesture(self, pos):
+        self._long_press_timer.stop()
         mode, self.mode = self.mode, None
         self._drag_id = None
         if mode == "swipe":
@@ -847,6 +859,22 @@ class ImageView(QWidget):
             self._last_tap_t = now
             self._last_tap_pos = QPointF(pos)
             self._single_tap_timer.start()
+
+    def _on_long_press(self):
+        # finger rested in place: open the menu instead of a tap / swipe
+        if not self._touching or not self._tap_valid:
+            return
+        self._tap_valid = False
+        self.mode = "idle"
+        self.swipe_dx = 0.0
+        self.update()
+        self.menu_requested.emit(self.mapToGlobal(self._tap_pos.toPoint()))
+
+    def contextMenuEvent(self, e):
+        if e.reason() == e.Reason.Mouse and self._touching:
+            return                     # touch uses the long press instead
+        self.menu_requested.emit(e.globalPos())
+        e.accept()
 
     # ---- touch ----------------------------------------------------------
     def event(self, e):
@@ -884,6 +912,8 @@ class ImageView(QWidget):
                 return
             self._btn_touch = None
             self._gesture_start(pos)
+            if len(e.points()) == 1:
+                self._long_press_timer.start()
 
         if self._btn_touch is not None:
             if live:
@@ -1045,6 +1075,7 @@ class MainWindow(QMainWindow):
         self.view = ImageView()
         self.view.request_nav.connect(lambda d: self.go(self.index + d))
         self.view.tapped.connect(self._on_tap)
+        self.view.menu_requested.connect(self.show_menu)
         self.view.zoom_changed.connect(self._on_zoom)
 
         self.thumbs = QListWidget()
@@ -1075,6 +1106,7 @@ class MainWindow(QMainWindow):
 
         self._build_toolbar()
         self._build_shortcuts()
+        self._build_menu()
 
         geo = self.settings.value("geometry")
         if geo is not None:
@@ -1153,6 +1185,30 @@ class MainWindow(QMainWindow):
         self._action("Zoom in", lambda: self.view.zoom_by(1.25), ["+", "=", "Ctrl+="])
         self._action("Zoom out", lambda: self.view.zoom_by(0.8), ["-", "Ctrl+-"])
         self._action("Leave full screen", self._escape, ["Esc"])
+
+    def _menu_action(self, text, slot, shortcut=None):
+        a = QAction(text, self.menu)
+        a.triggered.connect(slot)
+        if shortcut:
+            a.setShortcut(QKeySequence(shortcut))   # shown only; the window action handles the key
+            a.setShortcutContext(Qt.ShortcutContext.WidgetShortcut)
+        self.menu.addAction(a)
+        return a
+
+    def _build_menu(self):
+        self.menu = QMenu(self)
+        self.m_open = self._menu_action(tr("m_open"), self.open_dialog, "Ctrl+O")
+        self.menu.addSeparator()
+        self.m_print = self._menu_action(tr("m_print"), self.print_photo, "Ctrl+P")
+        self.m_delete = self._menu_action(tr("m_delete"), self.delete_photo, "Delete")
+        self.menu.addSeparator()
+        self.m_about = self._menu_action(tr("m_about"), self.show_about, "F1")
+
+    def show_menu(self, gpos):
+        has = 0 <= self.index < len(self.files)
+        self.m_print.setEnabled(has)
+        self.m_delete.setEnabled(has)
+        self.menu.popup(gpos)
 
     # ---- opening --------------------------------------------------------
     def open_dialog(self):
@@ -1523,6 +1579,12 @@ QToolBar QLabel { font-size:14px; }
 QListWidget { background:#232323; border:none; border-top:1px solid #333; }
 QListWidget::item { border:2px solid transparent; border-radius:4px; }
 QListWidget::item:selected { border:2px solid #ffffff; background:transparent; }
+QMenu { background:#2b2b2b; color:#e6e6e6; border:1px solid #444; padding:4px; font-size:14px; }
+QMenu::item { padding:8px 28px 8px 24px; border-radius:4px; }
+QMenu::item:selected { background:#3d5a80; }
+QMenu::item:disabled { color:#777777; }
+QMenu::separator { height:1px; background:#444; margin:4px 8px; }
+QMenu::indicator { width:14px; height:14px; left:6px; }
 """
 
 
