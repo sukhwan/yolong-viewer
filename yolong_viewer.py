@@ -840,7 +840,10 @@ def save_rotation(path, degrees):
 
 PDF_SEP = "|"              # "book.pdf|3" = page 4 of book.pdf ("|" can't be in a Windows path)
 PDF_FULL_PX = 3200         # long edge a PDF page is drawn at: sharp when zoomed in 2-3x
-_pdf_local = threading.local()
+_pdf_local = threading.local()   # per thread: (path, mtime, generation, document, file)
+_pdf_lock = threading.Lock()
+_pdf_files = []            # the files those documents read from (all threads)
+_pdf_gen = 0               # pdf_release() makes every held document stale
 
 
 def pdf_page_path(pdf, n):
@@ -854,23 +857,53 @@ def pdf_page(path):
 
 
 def pdf_open(path):
-    """(QPdfDocument or None, error key or None). One document is kept per thread."""
+    """(QPdfDocument or None, error key or None). One document is kept per thread; it reads
+    from a file opened here, which pdf_release() closes (an open file can't be renamed or
+    deleted in File Explorer)."""
+    from PySide6.QtCore import QFile, QIODevice
     from PySide6.QtPdf import QPdfDocument
     try:
         stamp = os.stat(path).st_mtime_ns
     except OSError:
         return None, "pdf_failed"
     held = getattr(_pdf_local, "doc", None)
-    if held is not None and held[0] == path and held[1] == stamp:
-        return held[2], None
+    if held is not None and held[:3] == (path, stamp, _pdf_gen):
+        return held[3], None
+    _pdf_local.doc = None
+    if held is not None and held[2] == _pdf_gen:        # another PDF / changed file: let it go
+        held[4].close()
+        with _pdf_lock:
+            if held[4] in _pdf_files:
+                _pdf_files.remove(held[4])
+    f = QFile(path)
+    if not f.open(QIODevice.OpenModeFlag.ReadOnly):
+        return None, "pdf_failed"
     doc = QPdfDocument()
-    err = doc.load(path)
-    if err != QPdfDocument.Error.None_ or doc.pageCount() < 1:
+    doc.load(f)
+    if doc.status() != QPdfDocument.Status.Ready or doc.pageCount() < 1:
+        err = doc.error()
+        f.close()
         return None, ("pdf_password" if err in (QPdfDocument.Error.IncorrectPassword,
                                                 QPdfDocument.Error.UnsupportedSecurityScheme)
                       else "pdf_failed")
-    _pdf_local.doc = (path, stamp, doc)
+    with _pdf_lock:
+        gen = _pdf_gen
+        _pdf_files.append(f)
+    _pdf_local.doc = (path, stamp, gen, doc, f)
     return doc, None
+
+
+def pdf_release():
+    """Close the files of every PDF document held by any thread, so the PDF can be renamed
+    or deleted. Call only while no thread is drawing a page; documents are opened again
+    when needed."""
+    global _pdf_gen
+    with _pdf_lock:
+        _pdf_gen += 1
+        files = list(_pdf_files)
+        _pdf_files.clear()
+    for f in files:
+        f.close()
 
 
 def read_pdf_page(pdf, n, long_edge=PDF_FULL_PX):
@@ -2364,6 +2397,10 @@ class MainWindow(QMainWindow):
         self.pool.clear()
         self._cancel_thumbs()
         self.thumb_pool.clear()
+        if self.pdf and pdf != self.pdf:          # leaving a PDF: let go of its file
+            self.pool.waitForDone()
+            self.thumb_pool.waitForDone()
+            pdf_release()
         self._thumb_tasks.clear()
         self.cache.clear()
         self.pending.clear()
