@@ -35,6 +35,7 @@ The program starts in the language you chose in the installer (Korean or English
 | First / last photo | | Home / End |
 | Sort by name, date modified, date taken (EXIF) or file size, ascending or descending | Menu > Settings > Sort by | Right click > Settings > Sort by |
 | Go from the last photo to the first (and back) | Turn on **Settings > Wrap around** in the menu, then swipe as usual | ← → as usual |
+| Open photos in the window already open instead of a new window (off by default) | Menu > Settings > Open photos in the window already open | Right click > Settings > Open photos in the window already open |
 | Rename the file | Menu > Rename | F2 |
 | Copy to clipboard (as shown, rotation included) | Menu > Copy to clipboard | Ctrl+C |
 | Show the file in File Explorer | Menu > Show in File Explorer | Ctrl+E |

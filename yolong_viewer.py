@@ -15,6 +15,7 @@ Usage:  python yolong_viewer.py [image file or folder]
 """
 
 import datetime
+import hashlib
 import html
 import os
 import random
@@ -32,6 +33,7 @@ from PySide6.QtGui import (
     QImageReader, QInputDevice, QKeySequence, QPainter, QPalette, QPixmap, QRegion,
     QTransform,
 )
+from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import (
     QApplication, QDialog, QDialogButtonBox, QFileDialog, QInputDialog, QLineEdit, QLabel, QListView, QListWidget,
     QListWidgetItem, QMainWindow, QMenu, QMessageBox, QScroller, QSizePolicy,
@@ -74,6 +76,38 @@ def set_wallpaper(path):
             SPI_SETDESKWALLPAPER, 0, path, SPIF_UPDATEINIFILE | SPIF_SENDCHANGE))
     except Exception:
         return False
+
+
+def instance_name():
+    """Pipe name shared by the Yolong Viewer windows of this Windows user."""
+    user = os.environ.get("USERNAME") or os.environ.get("USER") or ""
+    return "YolongViewer-" + hashlib.sha1(user.lower().encode("utf-8")).hexdigest()[:12]
+
+
+def send_to_running(path, timeout=3000):
+    """Give `path` (None: just come to the front) to a Yolong Viewer that is already
+    open. True if it took it, False if none answered (then open a new window)."""
+    sock = QLocalSocket()
+    sock.connectToServer(instance_name())
+    if not sock.waitForConnected(500):
+        return False
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            ctypes.windll.user32.AllowSetForegroundWindow(-1)   # ASFW_ANY: let it come forward
+        except Exception:
+            pass
+    sock.write((os.path.abspath(path) if path else "").encode("utf-8") + b"\n")
+    data = b""
+    if sock.waitForBytesWritten(timeout):
+        deadline = time.time() + timeout / 1000
+        while b"\n" not in data and time.time() < deadline:
+            if not sock.waitForReadyRead(max(1, int((deadline - time.time()) * 1000))):
+                break
+            data += bytes(sock.readAll())
+        data += bytes(sock.readAll())
+    sock.abort()
+    return data.startswith(b"ok")
 
 
 def set_title_bar_color(widget, bg, fg):
@@ -212,6 +246,7 @@ TEXT = {
     "m_settings": ("설정", "Settings"),
     "m_language": ("언어 (Language)", "Language (언어)"),
     "m_wrap": ("맨 처음/마지막으로 이어서 넘기기", "Wrap around (last → first)"),
+    "m_single": ("열려 있는 창에서 사진 열기 (새 창 띄우지 않기)", "Open photos in the window already open"),
     "info_title": ("파일 정보 - {name}", "File info - {name}"),
     "close": ("닫기", "Close"),
     "i_file": ("파일", "File"),
@@ -1597,6 +1632,7 @@ class MainWindow(QMainWindow):
         self._slide_on = False
         self._slide_fs = False        # the slideshow switched to full screen
         self.info_dlg = None
+        self._server = None           # receives files opened while this window is open
         self._thumb_tasks = {}        # path -> queued / running ThumbTask
         self._thumb_done = set()      # paths whose thumbnail is shown now
         self._thumb_timer = QTimer(self, singleShot=True, interval=60)
@@ -1780,6 +1816,8 @@ class MainWindow(QMainWindow):
         self.m_wrap.setChecked(self.settings.value("wrap", False, type=bool))
         self.m_wrap.toggled.connect(self._set_wrap)
         om.addAction(self.m_wrap)
+        self.m_single = self._check_option("m_single", "single_window", False,
+                                           lambda on: on and self.start_instance_server())
         om.addSeparator()
         self._build_sort_menu()
         self._build_wheel_menu()
@@ -1838,6 +1876,20 @@ class MainWindow(QMainWindow):
                           [("slide", "m_tr_slide"), ("fade", "m_tr_fade"), ("none", "m_tr_none")],
                           lambda v: setattr(self, "slide_transition", v))
         self.slide_menu = sm
+
+    def _check_option(self, key, setting, default, apply=None):
+        """Checkable item in Settings, saved in QSettings."""
+        a = QAction(tr(key), self.opt_menu, checkable=True)
+        self._tr_reg(a.setText, key)
+        a.setChecked(self.settings.value(setting, default, type=bool))
+
+        def toggled(on):
+            self.settings.setValue(setting, on)
+            if apply is not None:
+                apply(on)
+        a.toggled.connect(toggled)
+        self.opt_menu.addAction(a)
+        return a
 
     def _radio_menu(self, title_key, setting, default, choices, apply):
         """Submenu of radio items [(value, text_key)], saved in QSettings."""
@@ -2644,6 +2696,61 @@ class MainWindow(QMainWindow):
         if self.isFullScreen():
             self._set_bars(not self.toolbar.isVisible())
 
+    # ---- one window: photos opened later come here ---------------------------
+    def start_instance_server(self):
+        """Listen for later starts of the program ("open photos in the window already
+        open"). False if another window is already listening."""
+        if self._server is not None:
+            return True
+        probe = QLocalSocket()        # Windows lets a second window listen on the same name
+        probe.connectToServer(instance_name())
+        if probe.waitForConnected(300):
+            probe.abort()
+            return False
+        server = QLocalServer(self)
+        server.setSocketOptions(QLocalServer.SocketOption.UserAccessOption)
+        if not server.listen(instance_name()):
+            server.deleteLater()
+            return False
+        server.newConnection.connect(self._on_instance_connection)
+        self._server = server
+        return True
+
+    def _on_instance_connection(self):
+        while self._server.hasPendingConnections():
+            sock = self._server.nextPendingConnection()
+            buf = bytearray()
+            done = []
+
+            def ready(sock=sock, buf=buf, done=done):
+                if done:
+                    return
+                buf += bytes(sock.readAll())
+                if b"\n" not in buf:
+                    return
+                done.append(True)
+                path = bytes(buf).split(b"\n", 1)[0].decode("utf-8", "replace")
+                sock.write(b"ok\n")
+                sock.disconnectFromServer()          # after "ok" has been sent
+                QTimer.singleShot(0, lambda: self._open_from_other(path))
+            sock.readyRead.connect(ready)
+            sock.disconnected.connect(sock.deleteLater)
+            ready()
+
+    def _open_from_other(self, path):
+        if self.isMinimized():
+            self.setWindowState(self.windowState() & ~Qt.WindowState.WindowMinimized)
+        self.show()
+        self.raise_()
+        self.activateWindow()
+        if not path:
+            return
+        if QApplication.activeModalWidget() is not None:     # a question is open: after it
+            QTimer.singleShot(300, lambda: self._open_from_other(path))
+            return
+        self.menu.close()
+        self.open_path(path)
+
     # ---- drag & drop --------------------------------------------------------
     def dragEnterEvent(self, e):
         if e.mimeData().hasUrls():
@@ -2657,6 +2764,9 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, e):
         self.stop_slideshow()
+        if self._server is not None:
+            self._server.close()
+            self._server = None
         if not self.isFullScreen():
             self.settings.setValue("geometry", self.saveGeometry())
         self.pool.clear()
@@ -2746,7 +2856,11 @@ def main():
     QImageReader.setAllocationLimit(1024)   # MB, allow very large photos
 
     path = sys.argv[1] if len(sys.argv) > 1 else None
+    if (QSettings(ORG_NAME, ORG_NAME).value("single_window", False, type=bool)
+            and send_to_running(path)):
+        return                        # the window already open shows it
     win = MainWindow(path)
+    win.start_instance_server()
     win.show()
     sys.exit(app.exec())
 
