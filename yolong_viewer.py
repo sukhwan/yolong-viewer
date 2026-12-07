@@ -29,7 +29,7 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import (
     QAction, QActionGroup, QBrush, QColor, QEventPoint, QFont, QGuiApplication, QIcon, QImage,
-    QImageReader, QInputDevice, QKeySequence, QPainter, QPalette, QPixmap,
+    QImageReader, QInputDevice, QKeySequence, QPainter, QPalette, QPixmap, QRegion,
     QTransform,
 )
 from PySide6.QtWidgets import (
@@ -166,6 +166,9 @@ TEXT = {
     "m_in_order": ("순서대로", "In order"),
     "m_random": ("랜덤하게", "Random"),
     "m_repeat": ("반복하기", "Repeat"),
+    "m_tr_slide": ("전환: 밀어서 넘기기", "Transition: slide"),
+    "m_tr_fade": ("전환: 페이드", "Transition: fade"),
+    "m_tr_none": ("전환: 없음", "Transition: none"),
     "m_info": ("파일 정보 / EXIF", "File info / EXIF"),
     "m_confirm_delete": ("삭제 시 확인 묻기", "Ask before deleting"),
     "m_explorer": ("탐색기에서 파일 위치 열기", "Show in File Explorer"),
@@ -816,6 +819,9 @@ class ImageView(QWidget):
         self.checker = False
         self._checker_brush = None
         self.enlarge_small = False  # fit small photos to the window instead of 100%
+        self._fade_pix = None       # previous picture fading out (slideshow)
+        self._fade_alpha = 0.0
+        self._fade_anim = None
         self._wheel_acc = 0
         self._touching = False
         self._mouse_down = False
@@ -1344,6 +1350,37 @@ class ImageView(QWidget):
             p.drawPixmap(target, pix, QRectF(pix.rect()))
         p.restore()
 
+    def fade_from_current(self, ms=700):
+        """Keep a snapshot of what is shown now and fade it out over the next photo."""
+        if not self.isVisible():
+            return
+        dpr = self.devicePixelRatioF()
+        pix = QPixmap(self.size() * dpr)
+        pix.setDevicePixelRatio(dpr)
+        self.render(pix, QPoint(), QRegion(), QWidget.RenderFlag.DrawWindowBackground)   # no buttons
+        self._fade_pix = pix
+        if self._fade_anim is not None:
+            self._fade_anim.stop()
+        a = QVariantAnimation(self)
+        a.setStartValue(1.0)
+        a.setEndValue(0.0)
+        a.setDuration(ms)
+        a.setEasingCurve(QEasingCurve.Type.InOutQuad)
+
+        def step(v):
+            self._fade_alpha = v
+            self.update()
+
+        def done():
+            self._fade_pix = None
+            self._fade_anim = None
+            self.update()
+        a.valueChanged.connect(step)
+        a.finished.connect(done)
+        self._fade_alpha = 1.0
+        self._fade_anim = a
+        a.start()
+
     def set_enlarge_small(self, on):
         if on != self.enlarge_small:
             self.enlarge_small = on
@@ -1388,6 +1425,9 @@ class ImageView(QWidget):
             s = self._fit_for(self.next_e, self.rot_next)
             self._draw_entry(p, self.next_e, self.rot_next, w / 2 + shift + self.swipe_dx,
                              h / 2, s, True)
+        if self._fade_pix is not None:
+            p.setOpacity(self._fade_alpha)
+            p.drawPixmap(0, 0, self._fade_pix)
 
 
 # --------------------------------------------------------------------------
@@ -1646,6 +1686,11 @@ class MainWindow(QMainWindow):
         self.m_repeat.setChecked(self.settings.value("slide_repeat", False, type=bool))
         self.m_repeat.toggled.connect(lambda on: self.settings.setValue("slide_repeat", on))
         sm.addAction(self.m_repeat)
+        sm.addSeparator()
+        self.slide_transition = "slide"
+        self._radio_group(sm, "slide_transition", "slide",
+                          [("slide", "m_tr_slide"), ("fade", "m_tr_fade"), ("none", "m_tr_none")],
+                          lambda v: setattr(self, "slide_transition", v))
         self.slide_menu = sm
 
     def _radio_menu(self, title_key, setting, default, choices, apply):
@@ -2323,9 +2368,12 @@ class MainWindow(QMainWindow):
         if i is None:
             self.stop_slideshow()
             return
-        if i == self._nb(self.index + 1) and not self.view.is_zoomed():
+        if (self.slide_transition == "slide" and i == self._nb(self.index + 1)
+                and not self.view.is_zoomed()):
             self.view.animate_nav(+1)
         else:
+            if self.slide_transition == "fade":
+                self.view.fade_from_current()
             self.go(i)
         self.slide_timer.start(self.slide_seconds * 1000)
 

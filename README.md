@@ -41,7 +41,7 @@ The program starts in the language you chose in the installer (Korean or English
 | Print (as shown, rotation included, fitted to the page) | 🖨 Print | Ctrl+P |
 | Delete (moves the photo to the Recycle Bin; turn off **Ask before deleting** in the menu to skip the question) | 🗑 Delete | Delete, then Enter |
 | About | ⓘ | F1 |
-| Slideshow (full screen, the screen stays on; interval, in order / random and repeat in the menu) | Menu > Slideshow | F5, Esc to stop |
+| Slideshow (full screen, the screen stays on; interval, in order / random, repeat and slide / fade transition in the menu) | Menu > Slideshow | F5, Esc to stop |
 | File info / EXIF (camera, exposure, GPS, ...; follows the photo you are viewing) | Menu > File info / EXIF | I |
 | Menu (Open, Slideshow, File info, Copy, Print, Delete, options, About) | Touch and hold | Right click |
 
