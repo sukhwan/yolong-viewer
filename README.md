@@ -26,6 +26,7 @@ The program starts in the language you chose in the installer (Korean or English
 | Mouse wheel changes the photo instead of zooming | | Right click > Mouse wheel > Previous / next photo |
 | Move around a zoomed photo | Drag with one finger | Drag |
 | Zoom ↔ fit to window | Double tap | Double click, 0 (fit) |
+| Small photos: actual size or enlarged to fit the window | Menu > Small photos | Right click > Small photos |
 | Rotate (view only, the file is not changed) | ⟳ Rotate | R |
 | Full screen | ⛶ Full screen; in full screen a single tap shows/hides the toolbar | F11 / F, Esc to leave |
 | Thumbnail strip | ▦ Thumbnails; scroll the strip with your finger | T |

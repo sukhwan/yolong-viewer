@@ -196,6 +196,9 @@ TEXT = {
     "m_bg_gray": ("회색", "Gray"),
     "m_bg_white": ("흰색", "White"),
     "m_bg_checker": ("체크무늬 (투명한 부분 표시)", "Checkerboard (shows transparency)"),
+    "m_small": ("작은 사진", "Small photos"),
+    "m_small_actual": ("원래 크기로 보기", "Show at actual size"),
+    "m_small_fit": ("화면에 맞게 확대", "Enlarge to fit the window"),
     "m_language": ("언어 (Language)", "Language (언어)"),
     "m_wrap": ("맨 처음/마지막으로 이어서 넘기기", "Wrap around (last → first)"),
     "info_title": ("파일 정보 - {name}", "File info - {name}"),
@@ -812,6 +815,7 @@ class ImageView(QWidget):
         self.bg = QColor(BG_COLOR)
         self.checker = False
         self._checker_brush = None
+        self.enlarge_small = False  # fit small photos to the window instead of 100%
         self._wheel_acc = 0
         self._touching = False
         self._mouse_down = False
@@ -921,7 +925,8 @@ class ImageView(QWidget):
         lw, lh = self._logical_size(e, rot)
         if self.width() <= 0 or self.height() <= 0:
             return 1.0
-        return min(self.width() / lw, self.height() / lh, 1.0)   # never enlarge
+        s = min(self.width() / lw, self.height() / lh)
+        return s if self.enlarge_small else min(s, 1.0)         # 1.0: never enlarge
 
     def fit_scale(self):
         return self._fit_for(self.cur, self.rot)
@@ -1339,6 +1344,11 @@ class ImageView(QWidget):
             p.drawPixmap(target, pix, QRectF(pix.rect()))
         p.restore()
 
+    def set_enlarge_small(self, on):
+        if on != self.enlarge_small:
+            self.enlarge_small = on
+            self.fit(False)
+
     def set_background(self, name):
         self.bg = QColor(BACKGROUNDS.get(name, BACKGROUNDS["dark"]))
         self.checker = name == "checker"
@@ -1588,6 +1598,9 @@ class MainWindow(QMainWindow):
         self.menu.addAction(self.m_wrap)
         self._build_wheel_menu()
         self._build_sort_menu()
+        self.small_menu = self._radio_menu(
+            "m_small", "small_photos", "actual", [("actual", "m_small_actual"), ("fit", "m_small_fit")],
+            lambda v: self.view.set_enlarge_small(v == "fit"))
         self.bg_menu = self._radio_menu(
             "m_bg", "background", "dark",
             [(k, "m_bg_" + k) for k in BACKGROUNDS], self.view.set_background)
