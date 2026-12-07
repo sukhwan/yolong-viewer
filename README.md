@@ -6,11 +6,14 @@ A touch-friendly image viewer for Windows: swipe left/right to change photos and
 
 ## 다운로드
 
-[Releases](https://github.com/sukhwan/yolong-viewer/releases) 페이지에서 `YolongViewer-버전-win64.zip`을 받아 압축을 풀고 `YolongViewer.exe`를 실행하세요.
+[최신 버전 받기 (Releases)](https://github.com/sukhwan/yolong-viewer/releases/latest)
+
+- **설치 파일 (추천):** `YolongViewer-버전-Setup.exe`를 받아 실행하세요. 시작 메뉴와 바탕 화면 바로 가기가 만들어지고, Windows 설정의 **앱**에서 제거할 수 있습니다. 관리자 권한 없이 "나만 사용"으로 설치할 수도 있습니다.
+- **압축 파일 (설치 없이 사용):** `YolongViewer-버전-win64.zip`을 받아 압축을 풀고 `YolongViewer.exe`를 실행하세요. exe 옆의 `_internal` 폴더가 있어야 실행되니 폴더째 옮기세요.
 
 > **"Windows의 PC 보호" 경고가 뜨는 경우**
 > 이 프로그램은 아직 코드 서명이 되어 있지 않아 처음 실행할 때 SmartScreen 경고가 뜰 수 있습니다.
-> **추가 정보 → 실행**을 누르거나, 압축을 풀기 전에 zip 파일을 오른쪽 클릭 → 속성 → **차단 해제**를 체크하세요.
+> **추가 정보 → 실행**을 누르거나, 받은 파일을 오른쪽 클릭 → 속성 → **차단 해제**를 체크하세요.
 
 ## 조작법
 
@@ -34,10 +37,11 @@ jpg, jpeg, png, bmp, gif(첫 프레임), webp, tif/tiff, ico. 사진의 EXIF 회
 
 ## 사진 더블클릭 시 이 뷰어로 열기
 
-1. 사진 파일 오른쪽 클릭 → **연결 프로그램** → **다른 앱 선택**
-2. **PC에서 앱 선택** → `YolongViewer.exe` 선택
-3. **항상** 선택
+설치 파일로 설치했다면 사진 파일을 오른쪽 클릭 → **연결 프로그램** 목록에 Yolong Viewer가 나옵니다.
+기본 앱으로 정하려면 **다른 앱 선택** → **Yolong Viewer** → **항상**을 누르거나,
+Windows 설정 → **앱** → **기본 앱** → **Yolong Viewer**에서 형식별로 고르세요.
 
+압축 파일 버전은 **다른 앱 선택** → **PC에서 앱 선택** → `YolongViewer.exe`를 고르면 됩니다.
 jpg, png 등 형식마다 한 번씩 지정해야 합니다.
 
 ## 소스에서 실행
@@ -58,7 +62,15 @@ build_exe.bat
 
 결과: `dist\YolongViewer\YolongViewer.exe` (폴더 통째로 배포하세요)
 
-GitHub에 `v1.0.0` 같은 태그를 push하면 GitHub Actions가 exe를 빌드해서 Releases에 zip을 자동으로 올립니다.
+설치 파일은 [Inno Setup 6](https://jrsoftware.org/isinfo.php)으로 만듭니다 (`winget install JRSoftware.InnoSetup`).
+
+```powershell
+build_installer.bat
+```
+
+결과: `dist\YolongViewer-버전-Setup.exe` (버전은 `yolong_viewer.py`의 `__version__`)
+
+GitHub에 `v1.0.0` 같은 태그를 push하면 GitHub Actions가 빌드해서 Releases에 설치 파일과 zip을 자동으로 올립니다.
 
 ## 라이선스
 

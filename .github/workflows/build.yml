@@ -1,7 +1,7 @@
 name: Build
 
 # Every push builds the exe (downloadable from the run's "Artifacts").
-# Pushing a tag like v1.0.0 also creates a GitHub Release with the zip attached.
+# Pushing a tag like v1.0.0 also creates a GitHub Release with the installer and zip attached.
 on:
   push:
     branches: [main]
@@ -31,6 +31,17 @@ jobs:
         shell: cmd
         run: build_exe.bat ci
 
+      - name: Install / update Inno Setup (Korean.isl needs a recent 6.x)
+        shell: pwsh
+        run: choco upgrade innosetup -y --no-progress
+
+      - name: Build installer
+        id: setup
+        shell: cmd
+        run: |
+          call build_installer.bat ci || exit /b 1
+          for %%F in (dist\YolongViewer-*-Setup.exe) do echo setup=%%F>> "%GITHUB_OUTPUT%"
+
       - name: Zip
         id: zip
         shell: pwsh
@@ -45,9 +56,16 @@ jobs:
           name: YolongViewer-win64
           path: dist/YolongViewer
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: YolongViewer-Setup
+          path: ${{ steps.setup.outputs.setup }}
+
       - name: Release
         if: github.ref_type == 'tag'
         uses: softprops/action-gh-release@v2
         with:
-          files: ${{ steps.zip.outputs.zip }}
+          files: |
+            ${{ steps.setup.outputs.setup }}
+            ${{ steps.zip.outputs.zip }}
           generate_release_notes: true
