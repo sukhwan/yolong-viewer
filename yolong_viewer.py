@@ -50,6 +50,19 @@ TITLE_BAR_COLOR = QColor("#232323")    # same as the toolbar -> one dark top are
 TITLE_TEXT_COLOR = QColor("#EDEDED")
 
 
+def keep_awake(on):
+    """Stop Windows from turning off the screen or sleeping (slideshow)."""
+    if sys.platform != "win32":
+        return False
+    try:
+        import ctypes
+        ES_CONTINUOUS, ES_SYSTEM_REQUIRED, ES_DISPLAY_REQUIRED = 0x80000000, 0x1, 0x2
+        flags = ES_CONTINUOUS | (ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED if on else 0)
+        return bool(ctypes.windll.kernel32.SetThreadExecutionState(flags))
+    except Exception:
+        return False
+
+
 def set_title_bar_color(widget, bg, fg):
     """Colour the native Windows title bar (Windows 11 22000+; ignored elsewhere)."""
     if sys.platform != "win32":
@@ -1926,6 +1939,7 @@ class MainWindow(QMainWindow):
         self._slide_fs = not self.isFullScreen()
         if self._slide_fs:
             self.toggle_fullscreen()
+        keep_awake(True)
         self.slide_timer.start(self.slide_seconds * 1000)
 
     def stop_slideshow(self):
@@ -1933,6 +1947,7 @@ class MainWindow(QMainWindow):
             return
         self._slide_on = False
         self.slide_timer.stop()
+        keep_awake(False)
         if self._slide_fs and self.isFullScreen():
             self.toggle_fullscreen()
         self._slide_fs = False
@@ -1991,6 +2006,7 @@ class MainWindow(QMainWindow):
                 break
 
     def closeEvent(self, e):
+        self.stop_slideshow()
         if not self.isFullScreen():
             self.settings.setValue("geometry", self.saveGeometry())
         self.pool.clear()
