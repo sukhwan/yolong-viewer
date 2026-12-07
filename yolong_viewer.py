@@ -137,6 +137,7 @@ TAP_MOVE = 12            # px a tap may move
 TAP_TIME = 0.35          # s a tap may last
 DOUBLE_TAP_TIME = 0.30   # s between two taps
 DOUBLE_TAP_DIST = 40     # px between two taps
+TAP_NAV_ZONE = 1 / 3     # tap in the left / right third: previous / next photo (option)
 LONG_PRESS_TIME = 0.6    # s a finger must rest to open the menu
 SLIDE_SECONDS = (1, 2, 3, 4, 5, 10, 15, 20, 30, 60)
 THUMB_SIZE = QSize(96, 72)
@@ -273,6 +274,8 @@ TEXT = {
                        "Not available with two pages side by side (Settings > Two pages side by side > Off)"),
     "m_language": ("언어 (Language)", "Language (언어)"),
     "m_wrap": ("맨 처음/마지막으로 이어서 넘기기", "Wrap around (last → first)"),
+    "m_tap_nav": ("화면 왼쪽/오른쪽을 눌러 이전/다음 사진 보기",
+                  "Tap the left / right side for the previous / next photo"),
     "m_subfolders": ("하위 폴더의 사진도 함께 보기", "Include photos in subfolders"),
     "scanning": ("하위 폴더에서 사진을 찾는 중... {n}장", "Looking for photos in subfolders... {n} found"),
     "scan_stopped": ("찾기를 멈췄습니다: 찾은 {n}장만 열었습니다", "Search stopped: opened the {n} photos found so far"),
@@ -1219,6 +1222,7 @@ class ImageView(QWidget):
         self._hist = []
         self._btn_touch = None
 
+        self.tap_nav = False          # tap the left / right third to turn (Settings option)
         self._tap_valid = False
         self._tap_t0 = 0.0
         self._tap_pos = QPointF()
@@ -1611,6 +1615,16 @@ class ImageView(QWidget):
         self.update()
 
     def _handle_tap(self, pos):
+        if self.tap_nav and not self.is_zoomed():
+            # left / right third: previous / next at once (no wait for a double tap, so
+            # quick taps go on photo after photo); the middle keeps double tap and tap
+            w = self.width()
+            d = -1 if pos.x() < w * TAP_NAV_ZONE else 1 if pos.x() > w * (1 - TAP_NAV_ZONE) else 0
+            if d:
+                self._single_tap_timer.stop()
+                self._last_tap_t = 0.0
+                self.step_nav(d)
+                return
         now = time.perf_counter()
         if (now - self._last_tap_t < DOUBLE_TAP_TIME
                 and (pos - self._last_tap_pos).manhattanLength() < DOUBLE_TAP_DIST):
@@ -2101,6 +2115,9 @@ class MainWindow(QMainWindow):
         self.m_wrap.setChecked(self.settings.value("wrap", False, type=bool))
         self.m_wrap.toggled.connect(self._set_wrap)
         om.addAction(self.m_wrap)
+        self.m_tap_nav = self._check_option("m_tap_nav", "tap_nav", True,
+                                            lambda on: setattr(self.view, "tap_nav", on))
+        self.view.tap_nav = self.m_tap_nav.isChecked()
         self.m_rot_auto = self._check_option("m_rot_auto", "rot_autosave", False)
         self.m_subfolders = self._check_option("m_subfolders", "subfolders", False,
                                                self._set_subfolders)
