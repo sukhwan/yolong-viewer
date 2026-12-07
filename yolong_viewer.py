@@ -170,6 +170,8 @@ TEXT = {
     "toolbar": ("도구 모음", "Toolbar"),
     "open": ("📂 열기", "📂 Open"),
     "open_tip": ("열기 (Ctrl+O)", "Open (Ctrl+O)"),
+    "rotate_left": ("⟲ 회전", "⟲ Rotate"),
+    "rotate_left_tip": ("왼쪽으로 90° 회전 (L)", "Rotate 90° counterclockwise (L)"),
     "rotate": ("⟳ 회전", "⟳ Rotate"),
     "rotate_tip": ("오른쪽으로 90° 회전 (R)", "Rotate 90° clockwise (R)"),
     "fit": ("⤢ 맞춤", "⤢ Fit"),
@@ -1854,6 +1856,8 @@ class MainWindow(QMainWindow):
         self.zoom_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         tb.addWidget(self.zoom_label)
 
+        tb.addAction(self._action(tr("rotate_left"), self.rotate_left, ["L", "Shift+R"],
+                                  tip=tr("rotate_left_tip")))
         tb.addAction(self._action(tr("rotate"), self.rotate, ["R"], tip=tr("rotate_tip")))
         tb.addAction(self._action(tr("delete"), self.delete_photo, ["Delete"],
                                   tip=tr("delete_tip")))
@@ -1880,7 +1884,6 @@ class MainWindow(QMainWindow):
         self._action("File info", self.show_info, ["I"], i18n=False)
         self._action("Copy", self.copy_photo, ["Ctrl+C"], i18n=False)
         self._action("Rename", self.rename_photo, ["F2"], i18n=False)
-        self._action("Rotate left", self.rotate_left, ["L", "Shift+R"], i18n=False)
         self._action("Show in Explorer", self.show_in_explorer, ["Ctrl+E"], i18n=False)
 
     def _menu_action(self, text, slot, shortcut=None):
