@@ -14,6 +14,8 @@ Gestures
 Usage:  python yolong_viewer.py [image file or folder]
 """
 
+import datetime
+import html
 import os
 import random
 import re
@@ -31,9 +33,9 @@ from PySide6.QtGui import (
     QTransform,
 )
 from PySide6.QtWidgets import (
-    QApplication, QFileDialog, QLabel, QListView, QListWidget,
+    QApplication, QDialog, QDialogButtonBox, QFileDialog, QLabel, QListView, QListWidget,
     QListWidgetItem, QMainWindow, QMenu, QMessageBox, QScroller, QSizePolicy,
-    QToolBar, QToolButton, QVBoxLayout, QWidget,
+    QTextBrowser, QToolBar, QToolButton, QVBoxLayout, QWidget,
 )
 
 __version__ = "1.0.0"
@@ -136,6 +138,40 @@ TEXT = {
     "m_in_order": ("순서대로", "In order"),
     "m_random": ("랜덤하게", "Random"),
     "m_repeat": ("반복하기", "Repeat"),
+    "m_info": ("파일 정보 / EXIF", "File info / EXIF"),
+    "info_title": ("파일 정보 - {name}", "File info - {name}"),
+    "close": ("닫기", "Close"),
+    "i_file": ("파일", "File"),
+    "i_name": ("이름", "Name"),
+    "i_folder": ("폴더", "Folder"),
+    "i_size": ("파일 크기", "File size"),
+    "i_bytes": ("{n} 바이트", "{n} bytes"),
+    "i_dims": ("이미지 크기", "Dimensions"),
+    "i_frames": ("프레임", "Frames"),
+    "i_format": ("형식", "Format"),
+    "i_modified": ("수정한 날짜", "Modified"),
+    "i_created": ("만든 날짜", "Created"),
+    "i_exif": ("EXIF", "EXIF"),
+    "i_no_exif": ("EXIF 정보가 없습니다", "No EXIF information"),
+    "i_taken": ("촬영 날짜", "Date taken"),
+    "i_camera": ("카메라", "Camera"),
+    "i_lens": ("렌즈", "Lens"),
+    "i_exposure": ("노출 시간", "Exposure time"),
+    "i_fnumber": ("조리개", "Aperture"),
+    "i_iso": ("ISO", "ISO"),
+    "i_focal": ("초점 거리", "Focal length"),
+    "i_focal35": ("35mm 환산 {n} mm", "{n} mm in 35 mm"),
+    "i_bias": ("노출 보정", "Exposure bias"),
+    "i_flash": ("플래시", "Flash"),
+    "i_flash_on": ("발광", "Fired"),
+    "i_flash_off": ("발광 안 함", "Did not fire"),
+    "i_wb": ("화이트 밸런스", "White balance"),
+    "i_auto": ("자동", "Auto"),
+    "i_manual": ("수동", "Manual"),
+    "i_orient": ("방향", "Orientation"),
+    "i_gps": ("GPS 위치", "GPS location"),
+    "i_alt": ("고도", "Altitude"),
+    "i_software": ("소프트웨어", "Software"),
     "open_title": ("사진 열기", "Open photo"),
     "filter_images": ("이미지", "Images"),
     "filter_all": ("모든 파일", "All files"),
@@ -442,6 +478,108 @@ class ThumbTask(QRunnable):
             self.signals.thumb_loaded.emit(self.path, img)
         except RuntimeError:
             pass
+
+
+def _human_size(n):
+    for unit in ("B", "KB", "MB", "GB"):
+        if n < 1024 or unit == "GB":
+            return f"{n:.0f} {unit}" if unit == "B" else f"{n:.1f} {unit}"
+        n /= 1024
+
+
+def _ratio(v):
+    try:
+        return float(v)
+    except (TypeError, ValueError, ZeroDivisionError):
+        return None
+
+
+def _gps_deg(dms, ref):
+    try:
+        d, m_, s_ = (float(x) for x in dms)
+    except (TypeError, ValueError, ZeroDivisionError):
+        return None
+    v = d + m_ / 60 + s_ / 3600
+    return -v if str(ref).upper() in ("S", "W") else v
+
+
+def _exif_text(v):
+    if isinstance(v, bytes):
+        v = v.decode("utf-8", "replace")
+    return str(v).strip("\x00 ").strip()
+
+
+ORIENT_NAMES = {1: ("기본", "Normal"), 2: ("좌우 반전", "Mirrored"), 3: ("180°", "180°"),
+                4: ("상하 반전", "Flipped"), 5: ("반전 + 90°", "Mirrored + 90°"),
+                6: ("시계 방향 90°", "90° clockwise"), 7: ("반전 + 270°", "Mirrored + 270°"),
+                8: ("반시계 방향 90°", "90° counter-clockwise")}
+
+
+def read_exif(path):
+    """EXIF fields as [(label, text)] (empty if none or Pillow is missing)."""
+    if not ensure_pil():
+        return []
+    from PIL import ExifTags, Image
+    try:
+        with Image.open(path) as im:
+            exif = im.getexif()
+            ifd = exif.get_ifd(ExifTags.IFD.Exif)
+            gps = exif.get_ifd(ExifTags.IFD.GPSInfo)
+    except Exception:
+        return []
+    out = []
+
+    def add(key, value):
+        if value not in (None, ""):
+            out.append((tr(key), value))
+
+    taken = _exif_text(ifd.get(0x9003) or exif.get(0x0132) or "")
+    if re.match(r"\d{4}:\d\d:\d\d ", taken):
+        taken = taken[:10].replace(":", "-") + taken[10:]     # 2026:05:01 -> 2026-05-01
+    add("i_taken", taken)
+    make, model = _exif_text(exif.get(0x010F, "")), _exif_text(exif.get(0x0110, ""))
+    if make and model.lower().startswith(make.split()[0].lower()):
+        make = ""                      # "Canon Canon EOS R5" -> "Canon EOS R5"
+    add("i_camera", " ".join(x for x in (make, model) if x))
+    add("i_lens", _exif_text(ifd.get(0xA434, "")))
+    t = _ratio(ifd.get(0x829A))
+    if t:
+        add("i_exposure", f"1/{round(1 / t)} s" if t < 0.5 else f"{t:g} s")
+    f = _ratio(ifd.get(0x829D))
+    if f:
+        add("i_fnumber", f"f/{f:.1f}")
+    iso = ifd.get(0x8827)
+    if isinstance(iso, (tuple, list)):
+        iso = iso[0] if iso else None
+    if iso:
+        add("i_iso", str(iso))
+    fl = _ratio(ifd.get(0x920A))
+    if fl:
+        text = f"{fl:g} mm"
+        f35 = ifd.get(0xA405)
+        if f35:
+            text += f" ({tr('i_focal35', n=f35)})"
+        add("i_focal", text)
+    bias = _ratio(ifd.get(0x9204))
+    if bias is not None and 0x9204 in ifd:
+        add("i_bias", f"{bias:+.1f} EV")
+    flash = ifd.get(0x9209)
+    if isinstance(flash, int):
+        add("i_flash", tr("i_flash_on") if flash & 1 else tr("i_flash_off"))
+    wb = ifd.get(0xA403)
+    if wb in (0, 1):
+        add("i_wb", tr("i_manual") if wb else tr("i_auto"))
+    o = exif.get(0x0112)
+    if o in ORIENT_NAMES:
+        add("i_orient", ORIENT_NAMES[o][0 if ui_lang() == "ko" else 1])
+    lat, lon = _gps_deg(gps.get(2), gps.get(1)), _gps_deg(gps.get(4), gps.get(3))
+    if lat is not None and lon is not None:
+        add("i_gps", f"{lat:.6f}, {lon:.6f}")
+        alt = _ratio(gps.get(6))
+        if alt is not None:
+            add("i_alt", f"{-alt if gps.get(5) == 1 else alt:.0f} m")
+    add("i_software", _exif_text(exif.get(0x0131, "")))
+    return out
 
 
 class Entry:
@@ -1074,6 +1212,7 @@ class MainWindow(QMainWindow):
         self._slide_started_random = False
         self._slide_on = False
         self._slide_fs = False        # the slideshow switched to full screen
+        self.info_dlg = None
 
         screen = QGuiApplication.primaryScreen()
         sz = screen.size() * screen.devicePixelRatio()
@@ -1201,6 +1340,7 @@ class MainWindow(QMainWindow):
         self._action("Zoom out", lambda: self.view.zoom_by(0.8), ["-", "Ctrl+-"])
         self._action("Leave full screen", self._escape, ["Esc"])
         self._action("Slideshow", self.toggle_slideshow, ["F5"])
+        self._action("File info", self.show_info, ["I"])
 
     def _menu_action(self, text, slot, shortcut=None):
         a = QAction(text, self.menu)
@@ -1216,6 +1356,7 @@ class MainWindow(QMainWindow):
         self.m_open = self._menu_action(tr("m_open"), self.open_dialog, "Ctrl+O")
         self.menu.addSeparator()
         self._build_slide_menu()
+        self.m_info = self._menu_action(tr("m_info"), self.show_info, "I")
         self.menu.addSeparator()
         self.m_print = self._menu_action(tr("m_print"), self.print_photo, "Ctrl+P")
         self.m_delete = self._menu_action(tr("m_delete"), self.delete_photo, "Delete")
@@ -1263,6 +1404,7 @@ class MainWindow(QMainWindow):
         self.m_slide.setText(tr("m_slide_stop") if self.slideshow_running() else tr("m_slide_start"))
         self.m_slide.setEnabled(len(self.files) > 1 or self.slideshow_running())
         self.m_print.setEnabled(has)
+        self.m_info.setEnabled(has)
         self.m_delete.setEnabled(has)
         self.menu.popup(gpos)
 
@@ -1400,6 +1542,69 @@ class MainWindow(QMainWindow):
         item = self.thumbs.item(self.index)
         if item is not None:
             self.thumbs.scrollToItem(item, QListWidget.ScrollHint.PositionAtCenter)
+        if self.info_dlg is not None and self.info_dlg.isVisible():
+            self._fill_info()          # the info window follows the photo
+
+    # ---- file info / EXIF ---------------------------------------------------
+    def show_info(self):
+        if not self.files:
+            return
+        if self.info_dlg is None:
+            dlg = QDialog(self)
+            dlg.resize(460, 560)
+            lay = QVBoxLayout(dlg)
+            self.info_text = QTextBrowser()
+            self.info_text.setOpenLinks(False)
+            self.info_text.setStyleSheet("QTextBrowser { background:#1e1e1e; color:#dddddd;"
+                                         " border:1px solid #3a3a3a; font-size:13px; }")
+            lay.addWidget(self.info_text)
+            bb = QDialogButtonBox()
+            bb.addButton(tr("close"), QDialogButtonBox.ButtonRole.RejectRole)
+            bb.rejected.connect(dlg.close)
+            lay.addWidget(bb)
+            self.info_dlg = dlg
+        self._fill_info()
+        self.info_dlg.show()
+        self.info_dlg.raise_()
+        self.info_dlg.activateWindow()
+
+    def _fill_info(self):
+        path = self.files[self.index]
+        name = os.path.basename(path)
+        rows = [(tr("i_name"), name), (tr("i_folder"), os.path.dirname(path))]
+        try:
+            st = os.stat(path)
+            rows.append((tr("i_size"), f"{_human_size(st.st_size)} "
+                                       f"({tr('i_bytes', n=f'{st.st_size:,}')})"))
+        except OSError:
+            st = None
+        e = self.cache.get(path)
+        if e is not None and e.ok:
+            size = e.full.size()
+        else:
+            size = QImageReader(path).size()
+        if size.isValid() and size.width() > 0:
+            mp = size.width() * size.height() / 1e6
+            rows.append((tr("i_dims"), f"{size.width()} × {size.height()}  ({mp:.1f} MP)"))
+        if e is not None and e.animated:
+            rows.append((tr("i_frames"), str(len(e.frames))))
+        rows.append((tr("i_format"), os.path.splitext(name)[1].lstrip(".").upper()))
+        if st is not None:
+            fmt = lambda t: datetime.datetime.fromtimestamp(t).strftime("%Y-%m-%d %H:%M:%S")
+            rows.append((tr("i_modified"), fmt(st.st_mtime)))
+            rows.append((tr("i_created"), fmt(st.st_ctime)))
+        exif = read_exif(path)
+
+        def table(items):
+            return "<table cellspacing='0' cellpadding='4' width='100%'>" + "".join(
+                f"<tr><td style='color:#9a9a9a; white-space:nowrap;' width='34%'>{html.escape(k)}</td>"
+                f"<td>{html.escape(str(v))}</td></tr>" for k, v in items) + "</table>"
+
+        h = f"<h3 style='color:#ffffff;'>{html.escape(tr('i_file'))}</h3>" + table(rows)
+        h += f"<h3 style='color:#ffffff;'>{html.escape(tr('i_exif'))}</h3>"
+        h += table(exif) if exif else f"<p style='color:#9a9a9a;'>{html.escape(tr('i_no_exif'))}</p>"
+        self.info_text.setHtml(h)
+        self.info_dlg.setWindowTitle(tr("info_title", name=name))
 
     # ---- delete -------------------------------------------------------------
     def delete_photo(self):
@@ -1446,6 +1651,9 @@ class MainWindow(QMainWindow):
         self.index_label.setText("")
         self.zoom_label.setText("")
         self.setWindowTitle(APP_NAME)
+        self.stop_slideshow()
+        if self.info_dlg is not None:
+            self.info_dlg.close()
 
     # ---- loader callbacks -------------------------------------------------
     def _on_image_loaded(self, path, entry):

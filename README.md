@@ -33,7 +33,8 @@ The program shows Korean on Korean Windows and English everywhere else.
 | Delete (moves the photo to the Recycle Bin after asking) | 🗑 Delete | Delete, then Enter |
 | About | ⓘ | F1 |
 | Slideshow (full screen; interval, in order / random and repeat in the menu) | Menu > Slideshow | F5, Esc to stop |
-| Menu (Open, Slideshow, Print, Delete, About) | Touch and hold | Right click |
+| File info / EXIF (camera, exposure, GPS, ...; follows the photo you are viewing) | Menu > File info / EXIF | I |
+| Menu (Open, Slideshow, File info, Print, Delete, About) | Touch and hold | Right click |
 
 While a photo is zoomed in, swiping moves around inside the photo instead of changing it. Double tap to go back to fit, then swipe.
 
