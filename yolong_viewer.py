@@ -41,7 +41,7 @@ from PySide6.QtWidgets import (
     QTextBrowser, QToolBar, QToolButton, QVBoxLayout, QWidget,
 )
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 
 APP_NAME = "Yolong Viewer"
 ORG_NAME = "YolongViewer"
