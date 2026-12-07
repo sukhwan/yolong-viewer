@@ -2620,6 +2620,7 @@ class MainWindow(QMainWindow):
         if QApplication.activeModalWidget() is not None or self.menu.isVisible():
             self.slide_timer.start(self.slide_seconds * 1000)   # a question / menu is open: wait
             return
+        self.view._finish_anim()       # a slide still running: land on its photo first
         i = self._slide_target()
         if i is None:
             self.stop_slideshow()
