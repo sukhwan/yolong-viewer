@@ -21,12 +21,13 @@ import time
 from collections import OrderedDict
 
 from PySide6.QtCore import (
-    QEasingCurve, QEvent, QObject, QPointF, QRectF, QRunnable, QSettings,
+    QEasingCurve, QEvent, QLocale, QObject, QPointF, QRectF, QRunnable, QSettings,
     QSize, Qt, QThreadPool, QTimer, QVariantAnimation, Signal,
 )
 from PySide6.QtGui import (
     QAction, QColor, QEventPoint, QFont, QGuiApplication, QIcon, QImage,
     QImageReader, QInputDevice, QKeySequence, QPainter, QPalette, QPixmap,
+    QTransform,
 )
 from PySide6.QtWidgets import (
     QApplication, QFileDialog, QLabel, QListView, QListWidget,
@@ -72,16 +73,98 @@ DOUBLE_TAP_TIME = 0.30   # s between two taps
 DOUBLE_TAP_DIST = 40     # px between two taps
 THUMB_SIZE = QSize(96, 72)
 
-EXT_FMT = {
+EXT_FMT = {                      # read by Qt itself
     ".jpg": "jpeg", ".jpeg": "jpeg", ".jpe": "jpeg", ".jfif": "jpeg",
     ".png": "png", ".bmp": "bmp", ".gif": "gif", ".webp": "webp",
     ".tif": "tiff", ".tiff": "tiff", ".ico": "ico",
 }
+PIL_EXTS = {".heic", ".heif", ".hif", ".avif", ".psd"}   # read by Pillow (+ pi-heif)
+RAW_EXTS = {                     # camera RAW: the embedded JPEG preview is shown
+    ".cr2", ".cr3", ".crw", ".nef", ".nrw", ".arw", ".srf", ".sr2", ".dng",
+    ".orf", ".rw2", ".raf", ".pef", ".srw", ".rwl", ".3fr", ".erf", ".kdc", ".mrw",
+}
+ANIM_EXTS = {".gif", ".webp"}
+ANIM_MAX_BYTES = 400 * 1024 * 1024   # bigger animations show only the first frame
+
+
+# --------------------------------------------------------------------------
+# UI text: Korean when Windows is Korean, English otherwise.
+# Set YOLONG_LANG=ko or YOLONG_LANG=en to force a language.
+# --------------------------------------------------------------------------
+_LGPL_URL = "https://www.gnu.org/licenses/lgpl-3.0.html"
+_QT_SRC_URL = "https://download.qt.io/official_releases/QtForPython/"
+TEXT = {
+    "drop_hint": ("사진을 열려면 '열기'를 누르거나\n사진 파일을 이 창에 끌어다 놓으세요",
+                  "Click 'Open' or drag a photo\nonto this window"),
+    "loading": ("불러오는 중…", "Loading…"),
+    "cannot_open": ("이 파일을 열 수 없습니다", "This file can't be opened"),
+    "toolbar": ("도구 모음", "Toolbar"),
+    "open": ("📂 열기", "📂 Open"),
+    "open_tip": ("열기 (Ctrl+O)", "Open (Ctrl+O)"),
+    "rotate": ("⟳ 회전", "⟳ Rotate"),
+    "rotate_tip": ("오른쪽으로 90° 회전 (R)", "Rotate 90° clockwise (R)"),
+    "fit": ("⤢ 맞춤", "⤢ Fit"),
+    "fit_tip": ("화면에 맞추기 (0)", "Fit to window (0)"),
+    "thumbs": ("▦ 썸네일", "▦ Thumbnails"),
+    "thumbs_tip": ("썸네일 줄 보이기/숨기기 (T)", "Show/hide thumbnails (T)"),
+    "fullscreen": ("⛶ 전체 화면", "⛶ Full screen"),
+    "fullscreen_tip": ("전체 화면 (F11)", "Full screen (F11)"),
+    "about_tip": ("정보 (F1)", "About (F1)"),
+    "open_title": ("사진 열기", "Open photo"),
+    "filter_images": ("이미지", "Images"),
+    "filter_all": ("모든 파일", "All files"),
+    "not_found": ("찾을 수 없습니다:\n{path}", "Not found:\n{path}"),
+    "cant_read_folder": ("폴더를 읽을 수 없습니다:\n{err}", "Can't read the folder:\n{err}"),
+    "no_photos": ("이 폴더에는 볼 수 있는 사진이 없습니다",
+                  "There are no photos to show in this folder"),
+    "about_title": ("{app} 정보", "About {app}"),
+    "tagline": ("터치스크린에서 휴대폰처럼 사진을 넘겨 보는 이미지 뷰어",
+                "An image viewer that lets you swipe through photos "
+                "on a touchscreen, like on a phone"),
+    "about_licenses": (
+        "이 프로그램은 Qt {qt} 및 PySide6 {pyside}를 "
+        f"<a href='{_LGPL_URL}'>GNU LGPL v3</a>에 따라 사용합니다. "
+        "Qt 라이브러리(DLL)는 프로그램 폴더에서 교체할 수 있으며, "
+        f"소스 코드는 <a href='{_QT_SRC_URL}'>download.qt.io</a>에서 받을 수 있습니다.<br>"
+        "HEIC/AVIF/PSD 읽기에는 Pillow, pi-heif, libheif(LGPL v3), libde265(LGPL v3)를 "
+        "사용합니다.<br>"
+        "그 밖의 라이선스는 프로그램 폴더의 THIRD_PARTY_NOTICES.txt를 참고하세요.",
+        "This program uses Qt {qt} and PySide6 {pyside} under the "
+        f"<a href='{_LGPL_URL}'>GNU LGPL v3</a>. "
+        "The Qt libraries (DLLs) in the program folder can be replaced, and the "
+        f"source code is available at <a href='{_QT_SRC_URL}'>download.qt.io</a>.<br>"
+        "HEIC/AVIF/PSD support uses Pillow, pi-heif, libheif (LGPL v3) and "
+        "libde265 (LGPL v3).<br>"
+        "For the other licenses see THIRD_PARTY_NOTICES.txt in the program folder."),
+}
+_lang = None
+
+
+def ui_lang():
+    global _lang
+    if _lang is None:
+        forced = os.environ.get("YOLONG_LANG", "").lower()
+        if forced in ("ko", "en"):
+            _lang = forced
+        else:
+            _lang = "ko" if QLocale.system().language() == QLocale.Language.Korean else "en"
+    return _lang
+
+
+def tr(key, **kw):
+    text = TEXT[key][0 if ui_lang() == "ko" else 1]
+    return text.format(**kw) if kw else text
 
 
 def supported_exts():
+    import importlib.util
     fmts = {bytes(f).decode().lower() for f in QImageReader.supportedImageFormats()}
-    return {ext for ext, fmt in EXT_FMT.items() if fmt in fmts}
+    exts = {ext for ext, fmt in EXT_FMT.items() if fmt in fmts} | RAW_EXTS
+    if importlib.util.find_spec("PIL") is not None:
+        exts |= {".avif", ".psd"}
+        if importlib.util.find_spec("pi_heif") is not None:
+            exts |= PIL_EXTS
+    return exts
 
 
 def natural_key(name):
@@ -93,10 +176,196 @@ def same_path(a, b):
 
 
 # --------------------------------------------------------------------------
+# Decoding (runs in worker threads)
+# --------------------------------------------------------------------------
+def _display_format(img):
+    if img.isNull() or img.format() in (QImage.Format.Format_RGB32,
+                                        QImage.Format.Format_ARGB32_Premultiplied):
+        return img
+    return img.convertToFormat(QImage.Format.Format_ARGB32_Premultiplied
+                               if img.hasAlphaChannel() else QImage.Format.Format_RGB32)
+
+
+_pil_ready = False
+
+
+def ensure_pil():
+    """Import Pillow (+ pi-heif) on the GUI thread, only when first needed.
+    Importing them from a worker thread can deadlock in PySide6's import hook."""
+    global _pil_ready
+    if not _pil_ready:
+        try:
+            from PIL import Image, ImageOps  # noqa: F401
+        except ImportError:
+            return False
+        try:
+            import pi_heif
+            pi_heif.register_heif_opener()
+        except ImportError:
+            pass
+        Image.init()                  # import all format plugins here, not in a worker
+        _pil_ready = True
+    return True
+
+
+def _read_pil(path):
+    """HEIC / HEIF / AVIF (and anything else Pillow knows) -> QImage."""
+    if not _pil_ready:                       # see ensure_pil()
+        return QImage()
+    from PIL import Image, ImageOps
+    with Image.open(path) as im:
+        im = ImageOps.exif_transpose(im)
+        if im.mode in ("RGBA", "LA", "PA") or "transparency" in im.info:
+            im, fmt, ch = im.convert("RGBA"), QImage.Format.Format_RGBA8888, 4
+        else:
+            im, fmt, ch = im.convert("RGB"), QImage.Format.Format_RGB888, 3
+        data = im.tobytes()
+        return QImage(data, im.width, im.height, im.width * ch, fmt).copy()
+
+
+_JPEG_SOF_OK = {0xC0, 0xC1, 0xC2}   # baseline / extended / progressive, not lossless
+
+
+def _jpeg_streams(data):
+    """[(width, height, start, end)] of the ordinary JPEG images embedded in a RAW file."""
+    found, pos, n = [], 0, len(data)
+    while True:
+        s = data.find(b"\xff\xd8\xff", pos)
+        if s < 0:
+            return found
+        pos, i, size = s + 2, s + 2, None
+        while i + 4 <= n and data[i] == 0xFF:
+            m = data[i + 1]
+            if m == 0xFF:                          # fill byte
+                i += 1
+                continue
+            seg = int.from_bytes(data[i + 2:i + 4], "big")
+            if seg < 2:
+                break
+            if 0xC0 <= m <= 0xCF and m not in (0xC4, 0xC8, 0xCC):
+                if m not in _JPEG_SOF_OK:          # lossless JPEG = raw sensor data
+                    break
+                h = int.from_bytes(data[i + 5:i + 7], "big")
+                w = int.from_bytes(data[i + 7:i + 9], "big")
+                size = (w, h)
+            elif m == 0xDA:                        # scan data runs until EOI
+                e = data.find(b"\xff\xd9", i + 2 + seg)
+                if e > 0 and size and min(size) >= 64:
+                    found.append((size[0], size[1], s, e + 2))
+                    pos = e + 2                    # skip JPEGs nested inside this one
+                break
+            i += 2 + seg
+
+
+def _tiff_orientation(data):
+    """EXIF orientation (1-8) from the IFD0 of TIFF data, 0 if absent.
+    Works for TIFF based RAW files (CR2, NEF, ARW, DNG...) and JPEG EXIF blocks."""
+    if data[:2] not in (b"II", b"MM"):
+        return 0
+    bo = "little" if data[:2] == b"II" else "big"
+    try:
+        ifd = int.from_bytes(data[4:8], bo)
+        for k in range(int.from_bytes(data[ifd:ifd + 2], bo)):
+            e = ifd + 2 + 12 * k
+            if int.from_bytes(data[e:e + 2], bo) == 0x0112:
+                v = int.from_bytes(data[e + 8:e + 10], bo)
+                return v if 1 <= v <= 8 else 0
+    except (ValueError, IndexError):
+        pass
+    return 0
+
+
+def _jpeg_orientation(jpg):
+    """EXIF orientation inside a JPEG stream, 0 if it has none."""
+    i = 2
+    while i + 4 <= len(jpg) and jpg[i] == 0xFF:
+        m = jpg[i + 1]
+        seg = int.from_bytes(jpg[i + 2:i + 4], "big")
+        if m == 0xDA or seg < 2:
+            break
+        if m == 0xE1 and jpg[i + 4:i + 10] == b"Exif\x00\x00":
+            return _tiff_orientation(jpg[i + 10:i + 2 + seg])
+        i += 2 + seg
+    return 0
+
+
+def _apply_orientation(img, o):
+    if o in (2, 4, 5, 7):
+        img = img.mirrored(o in (2, 5, 7), o == 4)
+    deg = {3: 180, 5: 270, 6: 90, 7: 90, 8: 270}.get(o, 0)
+    return img.transformed(QTransform().rotate(deg)) if deg else img
+
+
+def _read_raw(path, thumb=None):
+    """Camera RAW -> its largest embedded JPEG preview (for thumbnails: the
+    smallest one that is still big enough).
+    Uses QImage.fromData, not a Python-made QBuffer: a Python QIODevice calls back
+    into Python while Qt holds its image plugin lock, which deadlocks worker threads."""
+    with open(path, "rb") as f:
+        data = f.read()
+    streams = sorted(_jpeg_streams(data), key=lambda t: t[0] * t[1], reverse=True)
+    if thumb is not None:
+        big_enough = [t for t in streams if t[0] >= thumb.width() and t[1] >= thumb.height()]
+        streams = big_enough[-1:] + streams
+    raw_orient = _tiff_orientation(data)
+    for _, _, s, e in streams:
+        jpg = data[s:e]
+        img = QImage.fromData(jpg, "JPEG")
+        if img.isNull():
+            continue
+        orient = _jpeg_orientation(jpg) or raw_orient
+        return _apply_orientation(img, orient) if orient > 1 else img
+    return QImage()
+
+
+def read_image(path, thumb=None):
+    """Decode any supported file (EXIF orientation applied). thumb: QSize hint."""
+    ext = os.path.splitext(path)[1].lower()
+    try:
+        if ext in RAW_EXTS:
+            return _read_raw(path, thumb)
+        if ext in PIL_EXTS:
+            return _read_pil(path)
+    except Exception:
+        return QImage()
+    reader = QImageReader(path)
+    reader.setAutoTransform(True)
+    if thumb is not None and reader.size().isValid():
+        reader.setScaledSize(reader.size().scaled(thumb, Qt.AspectRatioMode.KeepAspectRatio))
+    img = reader.read()
+    if img.isNull():
+        try:                    # e.g. an iPhone HEIC saved with a .jpg name
+            img = _read_pil(path)
+        except Exception:
+            pass
+    return img
+
+
+def read_animation(path):
+    """(frames, delays_ms) for animated GIF / WebP, or None for a still image."""
+    reader = QImageReader(path)
+    if not reader.supportsAnimation() or reader.imageCount() == 1:
+        return None
+    frames, delays, total = [], [], 0
+    while len(frames) < 5000:
+        img = reader.read()
+        if img.isNull():
+            break
+        img = _display_format(img)
+        total += img.sizeInBytes()
+        if total > ANIM_MAX_BYTES:
+            return None
+        d = reader.nextImageDelay()
+        frames.append(img)
+        delays.append(d if d > 10 else 100)    # what browsers do with 0 / tiny delays
+    return (frames, delays) if len(frames) > 1 else None
+
+
+# --------------------------------------------------------------------------
 # Background loading
 # --------------------------------------------------------------------------
 class LoaderSignals(QObject):
-    image_loaded = Signal(str, QImage, QImage)   # path, full image, preview
+    image_loaded = Signal(str, object)           # path, Entry
     thumb_loaded = Signal(str, QImage)           # path, thumbnail
 
 
@@ -109,23 +378,22 @@ class ImageTask(QRunnable):
         self.setAutoDelete(False)   # the window keeps a reference (tryTake)
 
     def run(self):
-        reader = QImageReader(self.path)
-        reader.setAutoTransform(True)          # honour EXIF orientation
-        img = reader.read()
-        preview = img
-        if not img.isNull():
-            if img.format() not in (QImage.Format.Format_RGB32,
-                                    QImage.Format.Format_ARGB32_Premultiplied):
-                img = img.convertToFormat(
-                    QImage.Format.Format_ARGB32_Premultiplied if img.hasAlphaChannel()
-                    else QImage.Format.Format_RGB32)
+        anim = None
+        if os.path.splitext(self.path)[1].lower() in ANIM_EXTS:
+            anim = read_animation(self.path)
+        if anim:
+            frames, delays = anim
+            entry = Entry(frames[0], frames[0], frames, delays)
+        else:
+            img = _display_format(read_image(self.path))
             preview = img
             ps = self.preview_px
             if img.width() > ps or img.height() > ps:
                 preview = img.scaled(ps, ps, Qt.AspectRatioMode.KeepAspectRatio,
                                      Qt.TransformationMode.SmoothTransformation)
+            entry = Entry(img, preview)
         try:
-            self.signals.image_loaded.emit(self.path, img, preview)
+            self.signals.image_loaded.emit(self.path, entry)
         except RuntimeError:   # window already closed
             pass
 
@@ -137,16 +405,12 @@ class ThumbTask(QRunnable):
         self.signals = signals
 
     def run(self):
-        reader = QImageReader(self.path)
-        reader.setAutoTransform(True)
-        size = reader.size()
-        if size.isValid():
-            reader.setScaledSize(size.scaled(THUMB_SIZE * 2, Qt.AspectRatioMode.KeepAspectRatio))
-        img = reader.read()
+        box = THUMB_SIZE * 2
+        img = read_image(self.path, box)
         if img.isNull():
             return
-        if img.width() > THUMB_SIZE.width() * 2 or img.height() > THUMB_SIZE.height() * 2:
-            img = img.scaled(THUMB_SIZE * 2, Qt.AspectRatioMode.KeepAspectRatio,
+        if img.width() > box.width() or img.height() > box.height():
+            img = img.scaled(box, Qt.AspectRatioMode.KeepAspectRatio,
                              Qt.TransformationMode.SmoothTransformation)
         try:
             self.signals.thumb_loaded.emit(self.path, img)
@@ -155,21 +419,38 @@ class ThumbTask(QRunnable):
 
 
 class Entry:
-    """A decoded photo: full resolution image + screen sized preview."""
-    __slots__ = ("full", "preview", "_pix")
+    """A decoded photo: full resolution image + screen sized preview.
+    Animated GIF / WebP keep all frames; `frame` is the one shown now."""
+    __slots__ = ("frames", "delays", "frame", "_preview", "_pix", "_pix_frame")
 
-    def __init__(self, full, preview):
-        self.full = full
-        self.preview = preview
+    def __init__(self, full, preview, frames=None, delays=None):
+        self.frames = frames or [full]
+        self.delays = delays or []
+        self.frame = 0
+        self._preview = preview
         self._pix = None
+        self._pix_frame = -1
+
+    @property
+    def animated(self):
+        return len(self.frames) > 1
+
+    @property
+    def full(self):
+        return self.frames[self.frame]
+
+    @property
+    def preview(self):
+        return self.frames[self.frame] if self.animated else self._preview
 
     @property
     def ok(self):
-        return not self.full.isNull()
+        return not self.frames[0].isNull()
 
     def pixmap(self):
-        if self._pix is None:
+        if self._pix is None or self._pix_frame != self.frame:
             self._pix = QPixmap.fromImage(self.preview)
+            self._pix_frame = self.frame
         return self._pix
 
 
@@ -193,7 +474,7 @@ class ImageView(QWidget):
         self.rot = self.rot_prev = self.rot_next = 0
         self.has_prev = self.has_next = False
         self.name = ""
-        self.message = "사진을 열려면 '열기'를 누르거나\n사진 파일을 이 창에 끌어다 놓으세요"
+        self.message = tr("drop_hint")
 
         self.scale = 1.0
         self.pan = QPointF()
@@ -220,6 +501,9 @@ class ImageView(QWidget):
         self._anim = None
         self._anim_step = None
         self._anim_done = None
+
+        self._frame_timer = QTimer(self, singleShot=True)   # animated GIF / WebP
+        self._frame_timer.timeout.connect(self._next_frame)
 
         self.btn_prev = self._make_nav_button("‹", -1)
         self.btn_next = self._make_nav_button("›", +1)
@@ -263,6 +547,10 @@ class ImageView(QWidget):
         if reset:
             self._cancel_anim()
             self.swipe_dx = 0.0
+        if cur is not self.cur:
+            self._frame_timer.stop()
+            if cur is not None and cur.animated:      # only the shown photo plays
+                self._frame_timer.start(cur.delays[cur.frame])
         self.cur, self.prev_e, self.next_e = cur, prev, nxt
         self.rot_prev, self.rot, self.rot_next = rots
         self.has_prev, self.has_next = has_prev, has_next
@@ -273,6 +561,14 @@ class ImageView(QWidget):
             self._emit_zoom()
         self._update_buttons()
         self.update()
+
+    def _next_frame(self):
+        e = self.cur
+        if e is None or not e.animated:
+            return
+        e.frame = (e.frame + 1) % len(e.frames)
+        self.update()
+        self._frame_timer.start(e.delays[e.frame])
 
     def set_message(self, text):
         self.message = text
@@ -655,10 +951,10 @@ class ImageView(QWidget):
     def _draw_entry(self, p, e, rot, cx, cy, s, smooth_full):
         w, h = self.width(), self.height()
         if e is None:
-            self._draw_text(p, QRectF(cx - w / 2, 0, w, h), "불러오는 중…")
+            self._draw_text(p, QRectF(cx - w / 2, 0, w, h), tr("loading"))
             return
         if not e.ok:
-            self._draw_text(p, QRectF(cx - w / 2, 0, w, h), "이 파일을 열 수 없습니다")
+            self._draw_text(p, QRectF(cx - w / 2, 0, w, h), tr("cannot_open"))
             return
         iw, ih = e.full.width(), e.full.height()
         use_full = (e.preview.width() < iw
@@ -795,14 +1091,14 @@ class MainWindow(QMainWindow):
         return a
 
     def _build_toolbar(self):
-        tb = QToolBar("도구 모음")
+        tb = QToolBar(tr("toolbar"))
         tb.setMovable(False)
         tb.setFloatable(False)
         tb.setContextMenuPolicy(Qt.ContextMenuPolicy.PreventContextMenu)
         self.addToolBar(Qt.ToolBarArea.TopToolBarArea, tb)
         self.toolbar = tb
 
-        tb.addAction(self._action("📂 열기", self.open_dialog, ["Ctrl+O"], tip="열기 (Ctrl+O)"))
+        tb.addAction(self._action(tr("open"), self.open_dialog, ["Ctrl+O"], tip=tr("open_tip")))
 
         self.name_label = QLabel("")
         self.name_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
@@ -822,33 +1118,34 @@ class MainWindow(QMainWindow):
         self.zoom_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         tb.addWidget(self.zoom_label)
 
-        tb.addAction(self._action("⟳ 회전", self.rotate, ["R"], tip="오른쪽으로 90° 회전 (R)"))
-        tb.addAction(self._action("⤢ 맞춤", lambda: self.view.fit(True), ["0"],
-                                  tip="화면에 맞추기 (0)"))
-        self.act_thumbs = self._action("▦ 썸네일", self._toggle_thumbs, ["T"], checkable=True,
-                                       tip="썸네일 줄 보이기/숨기기 (T)")
+        tb.addAction(self._action(tr("rotate"), self.rotate, ["R"], tip=tr("rotate_tip")))
+        tb.addAction(self._action(tr("fit"), lambda: self.view.fit(True), ["0"],
+                                  tip=tr("fit_tip")))
+        self.act_thumbs = self._action(tr("thumbs"), self._toggle_thumbs, ["T"], checkable=True,
+                                       tip=tr("thumbs_tip"))
         self.act_thumbs.setChecked(self.settings.value("thumbs", True, type=bool))
         self.thumbs.setVisible(self.act_thumbs.isChecked())
         tb.addAction(self.act_thumbs)
-        tb.addAction(self._action("⛶ 전체 화면", self.toggle_fullscreen, ["F11", "F"],
-                                  tip="전체 화면 (F11)"))
-        tb.addAction(self._action("ⓘ", self.show_about, ["F1"], tip="정보 (F1)"))
+        tb.addAction(self._action(tr("fullscreen"), self.toggle_fullscreen, ["F11", "F"],
+                                  tip=tr("fullscreen_tip")))
+        tb.addAction(self._action("ⓘ", self.show_about, ["F1"], tip=tr("about_tip")))
 
     def _build_shortcuts(self):
-        self._action("이전", lambda: self.view.animate_nav(-1), ["Left", "PgUp", "Backspace"])
-        self._action("다음", lambda: self.view.animate_nav(+1), ["Right", "PgDown", "Space"])
-        self._action("처음", lambda: self.go(0), ["Home"])
-        self._action("마지막", lambda: self.go(len(self.files) - 1), ["End"])
-        self._action("확대", lambda: self.view.zoom_by(1.25), ["+", "=", "Ctrl+="])
-        self._action("축소", lambda: self.view.zoom_by(0.8), ["-", "Ctrl+-"])
-        self._action("전체 화면 끝내기", self._escape, ["Esc"])
+        self._action("Previous", lambda: self.view.animate_nav(-1), ["Left", "PgUp", "Backspace"])
+        self._action("Next", lambda: self.view.animate_nav(+1), ["Right", "PgDown", "Space"])
+        self._action("First", lambda: self.go(0), ["Home"])
+        self._action("Last", lambda: self.go(len(self.files) - 1), ["End"])
+        self._action("Zoom in", lambda: self.view.zoom_by(1.25), ["+", "=", "Ctrl+="])
+        self._action("Zoom out", lambda: self.view.zoom_by(0.8), ["-", "Ctrl+-"])
+        self._action("Leave full screen", self._escape, ["Esc"])
 
     # ---- opening --------------------------------------------------------
     def open_dialog(self):
         start = self.folder or self.settings.value("last_folder", "")
         pattern = " ".join("*" + e for e in sorted(self.exts))
-        path, _ = QFileDialog.getOpenFileName(self, "사진 열기", start,
-                                              f"이미지 ({pattern});;모든 파일 (*.*)")
+        path, _ = QFileDialog.getOpenFileName(
+            self, tr("open_title"), start,
+            f"{tr('filter_images')} ({pattern});;{tr('filter_all')} (*.*)")
         if path:
             self.open_path(path)
 
@@ -859,22 +1156,24 @@ class MainWindow(QMainWindow):
         elif os.path.isfile(path):
             folder, target = os.path.dirname(path), path
         else:
-            QMessageBox.warning(self, APP_NAME, f"찾을 수 없습니다:\n{path}")
+            QMessageBox.warning(self, APP_NAME, tr("not_found", path=path))
             return
         try:
             names = [e.name for e in os.scandir(folder)
                      if e.is_file() and os.path.splitext(e.name)[1].lower() in self.exts]
         except OSError as err:
-            QMessageBox.warning(self, APP_NAME, f"폴더를 읽을 수 없습니다:\n{err}")
+            QMessageBox.warning(self, APP_NAME, tr("cant_read_folder", err=err))
             return
         names.sort(key=natural_key)
         files = [os.path.join(folder, n) for n in names]
         if target and not any(same_path(target, f) for f in files):
             files.append(target)          # unusual extension: still try to open it
         if not files:
-            self.view.set_message("이 폴더에는 볼 수 있는 사진이 없습니다")
+            self.view.set_message(tr("no_photos"))
             return
 
+        if any(os.path.splitext(f)[1].lower() in PIL_EXTS for f in files):
+            ensure_pil()              # before any worker needs Pillow
         self.pool.clear()
         self.thumb_pool.clear()
         self.cache.clear()
@@ -973,12 +1272,15 @@ class MainWindow(QMainWindow):
             self.thumbs.scrollToItem(item, QListWidget.ScrollHint.PositionAtCenter)
 
     # ---- loader callbacks -------------------------------------------------
-    def _on_image_loaded(self, path, full, preview):
+    def _on_image_loaded(self, path, entry):
         self.pending.pop(path, None)
         idx = self.pos.get(path)
         if idx is None or abs(idx - self.index) > 2:
             return
-        self.cache[path] = Entry(full, preview)
+        if not entry.ok and not _pil_ready and ensure_pil():
+            self._request(idx, 2)     # retry with Pillow: e.g. a HEIC named .jpg
+            return
+        self.cache[path] = entry
         if abs(idx - self.index) <= 1:
             self._push_view(reset=False)
 
@@ -1027,19 +1329,30 @@ class MainWindow(QMainWindow):
     def show_about(self):
         import PySide6
         from PySide6.QtCore import qVersion
-        QMessageBox.about(
-            self, f"{APP_NAME} 정보",
+        box = QMessageBox(self)
+        box.setWindowTitle(tr("about_title", app=APP_NAME))
+        box.setIconPixmap(self.windowIcon().pixmap(64, 64))
+        box.setTextFormat(Qt.TextFormat.RichText)
+        html = (
             f"<h3>{APP_NAME} {__version__}</h3>"
-            "<p>터치스크린에서 휴대폰처럼 사진을 넘겨 보는 이미지 뷰어</p>"
+            f"<p>{tr('tagline')}</p>"
             f"<p><a href='{HOMEPAGE}'>{HOMEPAGE}</a></p>"
             "<p>Copyright © 2026 sukhwan<br>MIT License</p>"
             "<hr>"
-            f"<p>이 프로그램은 Qt {qVersion()} 및 PySide6 {PySide6.__version__}를 "
-            "<a href='https://www.gnu.org/licenses/lgpl-3.0.html'>GNU LGPL v3</a>에 따라 "
-            "사용합니다. Qt 라이브러리(DLL)는 프로그램 폴더에서 교체할 수 있으며, "
-            "소스 코드는 <a href='https://download.qt.io/official_releases/QtForPython/'>"
-            "download.qt.io</a>에서 받을 수 있습니다.<br>"
-            "그 밖의 라이선스는 프로그램 폴더의 THIRD_PARTY_NOTICES.txt를 참고하세요.</p>")
+            f"<p>{tr('about_licenses', qt=qVersion(), pyside=PySide6.__version__)}</p>")
+        box.setText(html.replace("<a href=", "<a style='color:#0b57d0;' href="))
+        box.setStandardButtons(QMessageBox.StandardButton.Ok)
+        # light box: links are hard to read on the dark theme
+        box.setPalette(light_palette())      # link colours
+        box.setStyleSheet(
+            "QMessageBox { background:#f7f7f7; }"
+            "QMessageBox QLabel { color:#1b1b1b; background:transparent; }"
+            "QMessageBox QPushButton { color:#1b1b1b; background:#e8e8e8; border:1px solid #b8b8b8;"
+            " border-radius:4px; padding:5px 22px; min-width:60px; }"
+            "QMessageBox QPushButton:hover { background:#dcdcdc; }")
+        for lab in box.findChildren(QLabel):
+            lab.setOpenExternalLinks(True)
+        box.exec()
 
     def _escape(self):
         if self.isFullScreen():
@@ -1083,6 +1396,20 @@ def dark_palette():
     pal.setColor(QPalette.ColorRole.Highlight, QColor("#3d6fb4"))
     pal.setColor(QPalette.ColorRole.HighlightedText, QColor("#ffffff"))
     pal.setColor(QPalette.ColorRole.PlaceholderText, QColor("#888888"))
+    return pal
+
+
+def light_palette():
+    """Light colours for the About box, so dark text and blue links read well."""
+    pal = QPalette()
+    for role, color in (
+            (QPalette.ColorRole.Window, "#f7f7f7"), (QPalette.ColorRole.WindowText, "#1b1b1b"),
+            (QPalette.ColorRole.Base, "#ffffff"), (QPalette.ColorRole.Text, "#1b1b1b"),
+            (QPalette.ColorRole.Button, "#e8e8e8"), (QPalette.ColorRole.ButtonText, "#1b1b1b"),
+            (QPalette.ColorRole.Link, "#0b57d0"), (QPalette.ColorRole.LinkVisited, "#6a3ab2"),
+            (QPalette.ColorRole.Highlight, "#3d6fb4"),
+            (QPalette.ColorRole.HighlightedText, "#ffffff")):
+        pal.setColor(role, QColor(color))
     return pal
 
 

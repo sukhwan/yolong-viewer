@@ -1,1 +1,3 @@
 PySide6>=6.5
+pillow>=11.3
+pi-heif>=1.0

@@ -39,7 +39,34 @@ License: Python Software Foundation License Version 2
          licenses/Python-LICENSE.txt
 
 
-3. PyInstaller bootloader
+3. Pillow  (HEIC/HEIF/AVIF/PSD decoding, AVIF decoder)
+----------------------------------------------------------
+Copyright (c) 1997-2011 Secret Labs AB, (c) 1995-2011 Fredrik Lundh and
+contributors, (c) 2010 Jeffrey A. Clark and contributors.
+License: MIT-CMU (HPND)  licenses/Pillow-LICENSE.txt
+The Pillow binaries bundle further libraries (libavif, dav1d, libaom,
+libjpeg-turbo, libpng, zlib, libwebp, libtiff, LittleCMS, ...); their licenses
+are included in the same file.
+
+
+4. pi-heif  (HEIC / HEIF decoding)
+---------------------------------
+Copyright (c) 2021-2023, Pillow-Heif contributors.
+License: BSD-3-Clause  licenses/pi-heif-LICENSE.txt
+Bundled libraries: licenses/pi-heif-LICENSES_bundled.txt
+
+pi-heif contains these libraries as separate DLLs in the "_internal" folder,
+which you may replace with your own compatible builds:
+  libheif   (libheif-*.dll)   LGPL-3.0  https://github.com/strukturag/libheif
+  libde265  (libde265-*.dll)  LGPL-3.0  https://github.com/strukturag/libde265
+  MinGW-w64 runtime (libgcc_s_seh-1, libstdc++-6, libwinpthread-1):
+            GPL-3.0 with the GCC Runtime Library Exception / MIT-style licenses
+LGPL text: licenses/LGPL-3.0.txt, licenses/GPL-3.0.txt.
+Note: HEIC images use HEVC compression, which may be covered by patents in
+some countries.
+
+
+5. PyInstaller bootloader
 -------------------------
 Copyright (c) 2010 PyInstaller Development Team.
 License: GNU General Public License v2 or later, with the PyInstaller

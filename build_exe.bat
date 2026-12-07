@@ -33,6 +33,7 @@ if exist "%PYLIC%" (
 ) else (
   echo WARNING: Python LICENSE.txt not found: %PYLIC%
 )
+python tools\collect_licenses.py "%OUT%\licenses" || goto :fail
 
 echo.
 echo Done: %OUT%\YolongViewer.exe
