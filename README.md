@@ -21,7 +21,7 @@ The program starts in the language you chose in the installer (Korean or English
 
 | Action | Touch | Mouse / keyboard |
 |---|---|---|
-| Next / previous photo (only a swipe or drag slides; keys, arrow buttons and the wheel switch at once) | Swipe left or right (over 20% of the width, or a quick flick) | Drag left/right, ← →, PgUp/PgDn, Space/Backspace, arrow buttons |
+| Next / previous photo (only a swipe or drag slides; keys, arrow buttons and the wheel switch at once) | Swipe left or right (over 20% of the width, or a quick flick) | Drag left/right, ← →, PgUp/PgDn, Space/Backspace, arrow buttons, mouse back / forward side buttons |
 | Next / previous photo with a tap (not while zoomed in; choose in **Settings > Tap to turn**: Off, Left / right side (default), or Tap the photo) | Left / right side: tap the right third of the screen (next) or the left third (previous). Tap the photo: a tap anywhere on the photo shows the next one (double tap doesn't zoom on the photo then) | Click the same places |
 | Zoom in / out | Pinch with two fingers | Mouse wheel (or Ctrl+wheel, see below), touchpad pinch, + / - |
 | Mouse wheel changes the photo instead of zooming | | Right click > Settings > Mouse wheel > Previous / next photo |

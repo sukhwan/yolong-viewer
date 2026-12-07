@@ -143,6 +143,8 @@ MENU_AFTER_HOLD_MS = 150 # menu opens this long after the finger is lifted
 HOLD_CLICK_GUARD = 1.0   # s after lifting: right clicks are Windows' long press emulation
 CLOSE_BUTTON_MS = 3000   # full screen ✕ stays this long after the last touch / mouse move
 BARS_CLICK_GUARD = 0.5   # s after the toolbar / thumbnails come back: clicks on them ignored
+SIDE_BUTTONS = {Qt.MouseButton.BackButton: -1,      # mouse side buttons: previous / next
+                Qt.MouseButton.ForwardButton: +1}
 SLIDE_SECONDS = (1, 2, 3, 4, 5, 10, 15, 20, 30, 60)
 THUMB_SIZE = QSize(96, 72)
 THUMB_AHEAD = 40         # thumbnails loaded beyond each side of the visible strip
@@ -1810,6 +1812,9 @@ class ImageView(QWidget):
         return dev is not None and dev.type() == QInputDevice.DeviceType.TouchScreen
 
     def mousePressEvent(self, e):
+        if e.button() in SIDE_BUTTONS:
+            e.ignore()                 # mouse back / forward: the window turns the photo
+            return
         if e.button() != Qt.MouseButton.LeftButton or self._from_touch(e):
             return
         self.poke_close_button()
@@ -2182,6 +2187,11 @@ class MainWindow(QMainWindow):
                                  QEvent.Type.MouseButtonDblClick)
                 and e.button() == Qt.MouseButton.RightButton
                 and time.perf_counter() - self.view.hold_ended_t < HOLD_CLICK_GUARD):
+            return True
+        if (obj is self.thumbs.viewport()
+                and e.type() in (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonDblClick)
+                and e.button() in SIDE_BUTTONS):
+            self.view.step_nav(SIDE_BUTTONS[e.button()])   # (the strip would select instead)
             return True
         # Toolbar / thumbnails just shown again (full screen ✕ or tap): the rest of the
         # touch that did it lands on them, e.g. the ✕ tap on ⓘ, which is in its place
@@ -3505,6 +3515,15 @@ class MainWindow(QMainWindow):
             return
         self.menu.close()
         self.open_path(path)
+
+    def mousePressEvent(self, e):
+        """Mouse back / forward button (over the photo or the toolbar): previous / next.
+        (A quick second press comes as a double click, which lands here too.)"""
+        if e.button() in SIDE_BUTTONS:
+            self.view.step_nav(SIDE_BUTTONS[e.button()])
+            e.accept()
+            return
+        super().mousePressEvent(e)
 
     # ---- drag & drop --------------------------------------------------------
     def dragEnterEvent(self, e):
