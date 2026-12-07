@@ -142,6 +142,7 @@ LONG_PRESS_TIME = 0.6    # s a finger must rest to open the menu (it opens when 
 MENU_AFTER_HOLD_MS = 150 # menu opens this long after the finger is lifted
 HOLD_CLICK_GUARD = 1.0   # s after lifting: right clicks are Windows' long press emulation
 CLOSE_BUTTON_MS = 3000   # full screen ✕ stays this long after the last touch / mouse move
+BARS_CLICK_GUARD = 0.5   # s after the toolbar / thumbnails come back: clicks on them ignored
 SLIDE_SECONDS = (1, 2, 3, 4, 5, 10, 15, 20, 30, 60)
 THUMB_SIZE = QSize(96, 72)
 THUMB_AHEAD = 40         # thumbnails loaded beyond each side of the visible strip
@@ -1998,6 +1999,7 @@ class MainWindow(QMainWindow):
         self.slide_timer = QTimer(self, singleShot=True)
         self.slide_timer.timeout.connect(self._slide_next)
         self._i18n = []               # (setter, key, kwargs) for a live language change
+        self._bars_guard_until = 0.0  # clicks on the toolbar / thumbnails ignored until then
         self.sort_by = self.settings.value("sort", "name")
         if self.sort_by not in SORT_KEYS:
             self.sort_by = "name"
@@ -2041,6 +2043,7 @@ class MainWindow(QMainWindow):
         self.view.zoom_changed.connect(self._on_zoom)
 
         self.thumbs = QListWidget()
+        self.thumbs.viewport().installEventFilter(self)   # (clicks just after it comes back)
         self.thumbs.setViewMode(QListView.ViewMode.IconMode)
         self.thumbs.setFlow(QListView.Flow.LeftToRight)
         self.thumbs.setWrapping(False)
@@ -2152,6 +2155,10 @@ class MainWindow(QMainWindow):
                                        tip=tr("spread_tip"))
         tb.addAction(self.act_spread)
         tb.addAction(self._action("ⓘ", self.show_about, ["F1"], tip=tr("about_tip")))
+        for a in tb.actions():                   # (clicks just after the bars come back)
+            wdg = tb.widgetForAction(a)
+            if wdg is not None:
+                wdg.installEventFilter(self)
 
     def _build_shortcuts(self):
         self._action("Previous", lambda: self.view.step_nav(-1), ["Left", "PgUp", "Backspace"], i18n=False)
@@ -2170,11 +2177,18 @@ class MainWindow(QMainWindow):
     def eventFilter(self, obj, e):
         # Menu opened by a long press: the right click Windows makes when the finger
         # is lifted must not close it (or pick an item)
-        if (obj is self.menu
+        if (obj is getattr(self, "menu", None)
                 and e.type() in (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonRelease,
                                  QEvent.Type.MouseButtonDblClick)
                 and e.button() == Qt.MouseButton.RightButton
                 and time.perf_counter() - self.view.hold_ended_t < HOLD_CLICK_GUARD):
+            return True
+        # Toolbar / thumbnails just shown again (full screen ✕ or tap): the rest of the
+        # touch that did it lands on them, e.g. the ✕ tap on ⓘ, which is in its place
+        if (e.type() in (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonRelease,
+                         QEvent.Type.MouseButtonDblClick)
+                and time.perf_counter() < self._bars_guard_until
+                and (obj is self.thumbs.viewport() or obj.parent() is self.toolbar)):
             return True
         return super().eventFilter(obj, e)
 
@@ -3290,6 +3304,8 @@ class MainWindow(QMainWindow):
         self._thumb_timer.start()
 
     def _set_bars(self, visible):
+        if visible and not self.toolbar.isVisible():
+            self._bars_guard_until = time.perf_counter() + BARS_CLICK_GUARD
         self.toolbar.setVisible(visible)
         self.thumbs.setVisible(visible and self.act_thumbs.isChecked())
         self._thumb_timer.start()
