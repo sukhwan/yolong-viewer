@@ -140,6 +140,8 @@ TEXT = {
     "m_repeat": ("반복하기", "Repeat"),
     "m_info": ("파일 정보 / EXIF", "File info / EXIF"),
     "m_confirm_delete": ("삭제 시 확인 묻기", "Ask before deleting"),
+    "m_copy": ("클립보드로 복사", "Copy to clipboard"),
+    "copied": ("클립보드에 복사했습니다", "Copied to the clipboard"),
     "m_wrap": ("맨 처음/마지막으로 이어서 넘기기", "Wrap around (last → first)"),
     "info_title": ("파일 정보 - {name}", "File info - {name}"),
     "close": ("닫기", "Close"),
@@ -1343,6 +1345,7 @@ class MainWindow(QMainWindow):
         self._action("Leave full screen", self._escape, ["Esc"])
         self._action("Slideshow", self.toggle_slideshow, ["F5"])
         self._action("File info", self.show_info, ["I"])
+        self._action("Copy", self.copy_photo, ["Ctrl+C"])
 
     def _menu_action(self, text, slot, shortcut=None):
         a = QAction(text, self.menu)
@@ -1359,6 +1362,7 @@ class MainWindow(QMainWindow):
         self.menu.addSeparator()
         self._build_slide_menu()
         self.m_info = self._menu_action(tr("m_info"), self.show_info, "I")
+        self.m_copy = self._menu_action(tr("m_copy"), self.copy_photo, "Ctrl+C")
         self.menu.addSeparator()
         self.m_print = self._menu_action(tr("m_print"), self.print_photo, "Ctrl+P")
         self.m_delete = self._menu_action(tr("m_delete"), self.delete_photo, "Delete")
@@ -1416,6 +1420,7 @@ class MainWindow(QMainWindow):
         self.m_slide.setEnabled(len(self.files) > 1 or self.slideshow_running())
         self.m_print.setEnabled(has)
         self.m_info.setEnabled(has)
+        self.m_copy.setEnabled(self._print_image() is not None)
         self.m_delete.setEnabled(has)
         self.menu.popup(gpos)
 
@@ -1717,6 +1722,29 @@ class MainWindow(QMainWindow):
         img = e.full
         rot = self._rot(self.index)
         return img.transformed(QTransform().rotate(rot)) if rot else img
+
+    def copy_photo(self):
+        img = self._print_image()
+        if img is None:
+            return
+        QGuiApplication.clipboard().setImage(img)
+        self.show_toast(tr("copied"))
+
+    def show_toast(self, text, ms=1500):
+        """Short message over the photo."""
+        if getattr(self, "_toast", None) is None:
+            self._toast = QLabel(self.view)
+            self._toast.setStyleSheet("background:rgba(20,20,20,215); color:#ffffff; font-size:14px;"
+                                      " padding:10px 18px; border-radius:8px;")
+            self._toast_timer = QTimer(self, singleShot=True)
+            self._toast_timer.timeout.connect(self._toast.hide)
+        t = self._toast
+        t.setText(text)
+        t.adjustSize()
+        t.move((self.view.width() - t.width()) // 2, self.view.height() - t.height() - 40)
+        t.show()
+        t.raise_()
+        self._toast_timer.start(ms)
 
     def print_photo(self):
         img = self._print_image()

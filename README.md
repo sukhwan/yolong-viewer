@@ -30,12 +30,13 @@ The program shows Korean on Korean Windows and English everywhere else.
 | Thumbnail strip | ▦ Thumbnails; scroll the strip with your finger | T |
 | First / last photo | | Home / End |
 | Go from the last photo to the first (and back) | Turn on **Wrap around** in the menu, then swipe as usual | ← → as usual |
+| Copy to clipboard (as shown, rotation included) | Menu > Copy to clipboard | Ctrl+C |
 | Print (as shown, rotation included, fitted to the page) | 🖨 Print | Ctrl+P |
 | Delete (moves the photo to the Recycle Bin; turn off **Ask before deleting** in the menu to skip the question) | 🗑 Delete | Delete, then Enter |
 | About | ⓘ | F1 |
 | Slideshow (full screen; interval, in order / random and repeat in the menu) | Menu > Slideshow | F5, Esc to stop |
 | File info / EXIF (camera, exposure, GPS, ...; follows the photo you are viewing) | Menu > File info / EXIF | I |
-| Menu (Open, Slideshow, File info, Print, Delete, About) | Touch and hold | Right click |
+| Menu (Open, Slideshow, File info, Copy, Print, Delete, options, About) | Touch and hold | Right click |
 
 While a photo is zoomed in, swiping moves around inside the photo instead of changing it. Double tap to go back to fit, then swipe.
 
