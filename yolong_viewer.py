@@ -155,6 +155,9 @@ TEXT = {
     "m_confirm_delete": ("삭제 시 확인 묻기", "Ask before deleting"),
     "m_copy": ("클립보드로 복사", "Copy to clipboard"),
     "copied": ("클립보드에 복사했습니다", "Copied to the clipboard"),
+    "m_wheel": ("마우스 휠", "Mouse wheel"),
+    "m_wheel_zoom": ("확대 / 축소", "Zoom in / out"),
+    "m_wheel_nav": ("이전 / 다음 사진 (Ctrl+휠: 확대)", "Previous / next photo (Ctrl+wheel: zoom)"),
     "m_language": ("언어 (Language)", "Language (언어)"),
     "m_wrap": ("맨 처음/마지막으로 이어서 넘기기", "Wrap around (last → first)"),
     "info_title": ("파일 정보 - {name}", "File info - {name}"),
@@ -681,6 +684,8 @@ class ImageView(QWidget):
         self.swipe_dx = 0.0
 
         self.mode = None            # None | 'swipe' | 'pan' | 'pinch' | 'idle'
+        self.wheel_nav = False      # wheel changes the photo instead of zooming
+        self._wheel_acc = 0
         self._touching = False
         self._mouse_down = False
         self._drag_id = None
@@ -1160,8 +1165,16 @@ class ImageView(QWidget):
         if self.mode is not None:
             return
         delta = e.angleDelta().y() or e.pixelDelta().y()
-        if delta:
+        zoom = not self.wheel_nav or e.modifiers() & Qt.KeyboardModifier.ControlModifier
+        if delta and zoom:
             self.zoom_by(1.0015 ** delta, e.position())
+        elif delta:
+            if (delta > 0) != (self._wheel_acc > 0):
+                self._wheel_acc = 0            # direction changed
+            self._wheel_acc += delta
+            if abs(self._wheel_acc) >= 120:    # one notch (touchpads send smaller steps)
+                self.animate_nav(-1 if self._wheel_acc > 0 else +1)
+                self._wheel_acc = 0
         e.accept()
 
     # ---- painting -------------------------------------------------------
@@ -1419,6 +1432,7 @@ class MainWindow(QMainWindow):
         self.m_wrap.setChecked(self.settings.value("wrap", False, type=bool))
         self.m_wrap.toggled.connect(self._set_wrap)
         self.menu.addAction(self.m_wrap)
+        self._build_wheel_menu()
         self._build_lang_menu()
         self.menu.addSeparator()
         self.m_about = self._menu_action(tr("m_about"), self.show_about, "F1")
@@ -1462,6 +1476,33 @@ class MainWindow(QMainWindow):
         self.m_repeat.toggled.connect(lambda on: self.settings.setValue("slide_repeat", on))
         sm.addAction(self.m_repeat)
         self.slide_menu = sm
+
+    def _radio_menu(self, title_key, setting, default, choices, apply):
+        """Submenu of radio items [(value, text_key)], saved in QSettings."""
+        sm = self.menu.addMenu(tr(title_key))
+        self._tr_reg(sm.setTitle, title_key)
+        cur = self.settings.value(setting, default)
+        if cur not in [v for v, _ in choices]:
+            cur = default
+        grp = QActionGroup(sm)
+        for value, key in choices:
+            a = QAction(tr(key), grp, checkable=True)
+            self._tr_reg(a.setText, key)
+            a.setChecked(value == cur)
+
+            def chosen(_=False, value=value):
+                self.settings.setValue(setting, value)
+                apply(value)
+            a.triggered.connect(chosen)
+            sm.addAction(a)
+        apply(cur)
+        return sm
+
+    def _build_wheel_menu(self):
+        def apply(v):
+            self.view.wheel_nav = v == "nav"
+        self.wheel_menu = self._radio_menu("m_wheel", "wheel", "zoom",
+                                           [("zoom", "m_wheel_zoom"), ("nav", "m_wheel_nav")], apply)
 
     def _build_lang_menu(self):
         lm = self.menu.addMenu(tr("m_language"))

@@ -22,7 +22,8 @@ The program starts in the language you chose in the installer (Korean or English
 | Action | Touch | Mouse / keyboard |
 |---|---|---|
 | Next / previous photo | Swipe left or right (over 20% of the width, or a quick flick) | Drag left/right, ← →, PgUp/PgDn, Space/Backspace, arrow buttons |
-| Zoom in / out | Pinch with two fingers | Mouse wheel, touchpad pinch, + / - |
+| Zoom in / out | Pinch with two fingers | Mouse wheel (or Ctrl+wheel, see below), touchpad pinch, + / - |
+| Mouse wheel changes the photo instead of zooming | | Right click > Mouse wheel > Previous / next photo |
 | Move around a zoomed photo | Drag with one finger | Drag |
 | Zoom ↔ fit to window | Double tap | Double click, 0 (fit) |
 | Rotate (view only, the file is not changed) | ⟳ Rotate | R |
