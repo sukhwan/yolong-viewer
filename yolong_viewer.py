@@ -21,8 +21,8 @@ import time
 from collections import OrderedDict
 
 from PySide6.QtCore import (
-    QEasingCurve, QEvent, QLocale, QObject, QPointF, QRectF, QRunnable, QSettings,
-    QSize, Qt, QThreadPool, QTimer, QVariantAnimation, Signal,
+    QEasingCurve, QEvent, QFile, QLocale, QObject, QPointF, QRectF, QRunnable, QSettings,
+    QSize, QSizeF, Qt, QThreadPool, QTimer, QVariantAnimation, Signal,
 )
 from PySide6.QtGui import (
     QAction, QColor, QEventPoint, QFont, QGuiApplication, QIcon, QImage,
@@ -110,6 +110,18 @@ TEXT = {
     "fullscreen": ("⛶ 전체 화면", "⛶ Full screen"),
     "fullscreen_tip": ("전체 화면 (F11)", "Full screen (F11)"),
     "about_tip": ("정보 (F1)", "About (F1)"),
+    "print": ("🖨 인쇄", "🖨 Print"),
+    "print_tip": ("인쇄 (Ctrl+P)", "Print (Ctrl+P)"),
+    "print_preview": ("인쇄 미리 보기 - {name}", "Print preview - {name}"),
+    "delete": ("🗑 삭제", "🗑 Delete"),
+    "delete_tip": ("휴지통으로 보내기 (Delete)", "Move to the Recycle Bin (Delete)"),
+    "delete_title": ("사진 삭제", "Delete photo"),
+    "delete_ask": ("이 사진을 휴지통으로 보낼까요?\n\n{name}",
+                   "Move this photo to the Recycle Bin?\n\n{name}"),
+    "delete_btn": ("삭제", "Delete"),
+    "cancel": ("취소", "Cancel"),
+    "delete_failed": ("휴지통으로 보내지 못했습니다:\n{name}",
+                      "Couldn't move the photo to the Recycle Bin:\n{name}"),
     "open_title": ("사진 열기", "Open photo"),
     "filter_images": ("이미지", "Images"),
     "filter_all": ("모든 파일", "All files"),
@@ -1099,6 +1111,7 @@ class MainWindow(QMainWindow):
         self.toolbar = tb
 
         tb.addAction(self._action(tr("open"), self.open_dialog, ["Ctrl+O"], tip=tr("open_tip")))
+        tb.addAction(self._action(tr("print"), self.print_photo, ["Ctrl+P"], tip=tr("print_tip")))
 
         self.name_label = QLabel("")
         self.name_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
@@ -1119,6 +1132,8 @@ class MainWindow(QMainWindow):
         tb.addWidget(self.zoom_label)
 
         tb.addAction(self._action(tr("rotate"), self.rotate, ["R"], tip=tr("rotate_tip")))
+        tb.addAction(self._action(tr("delete"), self.delete_photo, ["Delete"],
+                                  tip=tr("delete_tip")))
         tb.addAction(self._action(tr("fit"), lambda: self.view.fit(True), ["0"],
                                   tip=tr("fit_tip")))
         self.act_thumbs = self._action(tr("thumbs"), self._toggle_thumbs, ["T"], checkable=True,
@@ -1271,6 +1286,52 @@ class MainWindow(QMainWindow):
         if item is not None:
             self.thumbs.scrollToItem(item, QListWidget.ScrollHint.PositionAtCenter)
 
+    # ---- delete -------------------------------------------------------------
+    def delete_photo(self):
+        """Move the current photo to the Recycle Bin (after asking)."""
+        if not self.files:
+            return
+        path = self.files[self.index]
+        name = os.path.basename(path)
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Question)
+        box.setWindowTitle(tr("delete_title"))
+        box.setText(tr("delete_ask", name=name))
+        yes = box.addButton(tr("delete_btn"), QMessageBox.ButtonRole.AcceptRole)
+        box.addButton(tr("cancel"), QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(yes)            # Delete, Enter: quick when sorting photos
+        box.exec()
+        if box.clickedButton() is not yes:
+            return
+        result = QFile.moveToTrash(path)
+        ok = result[0] if isinstance(result, tuple) else bool(result)
+        if not ok or os.path.exists(path):
+            QMessageBox.warning(self, APP_NAME, tr("delete_failed", name=name))
+            return
+        self._remove_file(self.index)
+
+    def _remove_file(self, i):
+        path = self.files.pop(i)
+        task = self.pending.pop(path, None)
+        if task is not None:
+            self.pool.tryTake(task)          # a running load is ignored when it ends
+        self.cache.pop(path, None)
+        self.rotations.pop(path, None)
+        self.pos = {f: k for k, f in enumerate(self.files)}
+        self.thumbs.takeItem(i)
+        if self.files:
+            self.index = -1
+            self.go(min(i, len(self.files) - 1))   # the next photo, or the new last one
+            return
+        self.index = -1
+        self.view.set_images(None, None, None, (0, 0, 0), False, False, "", True)
+        self.view.set_message(tr("no_photos"))
+        self.name_label.setText("")
+        self.name_label.setToolTip("")
+        self.index_label.setText("")
+        self.zoom_label.setText("")
+        self.setWindowTitle(APP_NAME)
+
     # ---- loader callbacks -------------------------------------------------
     def _on_image_loaded(self, path, entry):
         self.pending.pop(path, None)
@@ -1293,6 +1354,33 @@ class MainWindow(QMainWindow):
             item.setIcon(QIcon(QPixmap.fromImage(img)))
 
     # ---- actions ----------------------------------------------------------
+    def _print_image(self):
+        """The photo on screen as it is shown: current frame, view rotation applied."""
+        e = self._entry(self.index) if self.files else None
+        if e is None or not e.ok:
+            return None
+        img = e.full
+        rot = self._rot(self.index)
+        return img.transformed(QTransform().rotate(rot)) if rot else img
+
+    def print_photo(self):
+        img = self._print_image()
+        if img is None:
+            return
+        from PySide6.QtGui import QPageLayout
+        from PySide6.QtPrintSupport import QPrinter, QPrintPreviewDialog
+        printer = QPrinter(QPrinter.PrinterMode.HighResolution)
+        name = os.path.basename(self.files[self.index])
+        printer.setDocName(name)
+        printer.setPageOrientation(QPageLayout.Orientation.Landscape
+                                   if img.width() > img.height()
+                                   else QPageLayout.Orientation.Portrait)
+        dlg = QPrintPreviewDialog(printer, self)
+        dlg.setWindowTitle(tr("print_preview", name=name))
+        dlg.paintRequested.connect(lambda pr: paint_photo_page(pr, img))
+        dlg.resize(1000, 800)
+        dlg.exec()
+
     def rotate(self):
         if not self.files:
             return
@@ -1397,6 +1485,19 @@ def dark_palette():
     pal.setColor(QPalette.ColorRole.HighlightedText, QColor("#ffffff"))
     pal.setColor(QPalette.ColorRole.PlaceholderText, QColor("#888888"))
     return pal
+
+
+def paint_photo_page(printer, img):
+    """Draw img as large as fits on the printable area, centred, aspect kept."""
+    p = QPainter(printer)
+    area = QRectF(p.viewport())
+    size = QSizeF(img.size()).scaled(area.size(), Qt.AspectRatioMode.KeepAspectRatio)
+    target = QRectF(area.x() + (area.width() - size.width()) / 2,
+                    area.y() + (area.height() - size.height()) / 2,
+                    size.width(), size.height())
+    p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+    p.drawImage(target, img)
+    p.end()
 
 
 def light_palette():

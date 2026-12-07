@@ -29,6 +29,8 @@ The program shows Korean on Korean Windows and English everywhere else.
 | Full screen | ⛶ Full screen; in full screen a single tap shows/hides the toolbar | F11 / F, Esc to leave |
 | Thumbnail strip | ▦ Thumbnails; scroll the strip with your finger | T |
 | First / last photo | | Home / End |
+| Print (as shown, rotation included, fitted to the page) | 🖨 Print | Ctrl+P |
+| Delete (moves the photo to the Recycle Bin after asking) | 🗑 Delete | Delete, then Enter |
 | About | ⓘ | F1 |
 
 While a photo is zoomed in, swiping moves around inside the photo instead of changing it. Double tap to go back to fit, then swipe.
