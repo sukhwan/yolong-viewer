@@ -27,7 +27,7 @@ The program starts in the language you chose in the installer (Korean or English
 | Move around a zoomed photo | Drag with one finger | Drag |
 | Zoom ↔ fit to window | Double tap | Double click, 0 (fit) |
 | Small photos: actual size or enlarged to fit the window | Menu > Settings > Small photos | Right click > Settings > Small photos |
-| Rotate (view only, the file is not changed) | ⟳ Rotate | R |
+| Rotate 90° right (on screen only; turn on **Settings > Save to the file right away when rotating** to also save it to the file) | ⟳ Rotate, Menu > Rotate 90° right | R |
 | Save the rotation to the file (JPEG: lossless, only the EXIF orientation changes; PNG / BMP: rewritten) | Menu > Save rotation to file | Right click > Save rotation to file |
 | Full screen | ⛶ Full screen; in full screen a single tap shows/hides the toolbar | F11 / F, Esc to leave |
 | Thumbnail strip | ▦ Thumbnails; scroll the strip with your finger | T |
@@ -47,7 +47,7 @@ The program starts in the language you chose in the installer (Korean or English
 | About | ⓘ | F1 |
 | Slideshow (full screen, the screen stays on; interval, in order / random, repeat and slide / fade transition in the menu) | Menu > Slideshow | F5, Esc to stop |
 | File info / EXIF (camera, exposure, GPS, ...; follows the photo you are viewing) | Menu > File info / EXIF | I |
-| Menu (Open, Slideshow, File info, Copy, Print, Rename, Delete, Settings, About) | Touch and hold | Right click |
+| Menu (Open, Slideshow, File info, Copy, Rotate, Print, Rename, Delete, Settings, About) | Touch and hold | Right click |
 
 While a photo is zoomed in, swiping moves around inside the photo instead of changing it. Double tap to go back to fit, then swipe.
 

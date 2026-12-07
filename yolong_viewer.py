@@ -217,7 +217,11 @@ TEXT = {
                        "A file name can't contain any of these characters:\n\\ / : * ? \" < > |"),
     "rename_exists": ("같은 이름의 파일이 이미 있습니다:\n{name}", "A file with this name already exists:\n{name}"),
     "rename_failed": ("이름을 바꾸지 못했습니다:\n{err}", "Couldn't rename the file:\n{err}"),
+    "m_rotate": ("오른쪽으로 90° 회전", "Rotate 90° right"),
     "m_save_rot": ("회전한 상태로 저장", "Save rotation to file"),
+    "m_rot_auto": ("회전하면 바로 파일에 저장", "Save to the file right away when rotating"),
+    "rot_view_only": ("이 형식은 파일에 저장할 수 없어 화면에서만 돌렸습니다",
+                      "This format can't be saved: rotated on screen only"),
     "rot_saved": ("회전을 파일에 저장했습니다", "Rotation saved to the file"),
     "rot_unsupported": ("이 형식은 회전을 저장할 수 없습니다 (JPEG, PNG, BMP만 가능)",
                         "Rotation can't be saved for this format (JPEG, PNG and BMP only)"),
@@ -1713,6 +1717,7 @@ class MainWindow(QMainWindow):
         self.cache = OrderedDict()    # path -> Entry
         self.pending = {}             # path -> ImageTask
         self.rotations = {}           # path -> degrees (view only, not saved)
+        self._stale = set()           # paths whose running decode is of the file before a save
         self._was_maximized = False
         self.slide_timer = QTimer(self, singleShot=True)
         self.slide_timer.timeout.connect(self._slide_next)
@@ -1893,6 +1898,7 @@ class MainWindow(QMainWindow):
         self._build_slide_menu()
         self.m_info = self._menu_action(tr("m_info"), self.show_info, "I")
         self.m_copy = self._menu_action(tr("m_copy"), self.copy_photo, "Ctrl+C")
+        self.m_rotate = self._menu_action(tr("m_rotate"), self.rotate, "R")
         self.m_save_rot = self._menu_action(tr("m_save_rot"), self.save_rotation)
         self.m_wallpaper = self._menu_action(tr("m_wallpaper"), self.set_as_wallpaper)
         self.m_explorer = self._menu_action(tr("m_explorer"), self.show_in_explorer, "Ctrl+E")
@@ -1913,6 +1919,7 @@ class MainWindow(QMainWindow):
         self.m_wrap.setChecked(self.settings.value("wrap", False, type=bool))
         self.m_wrap.toggled.connect(self._set_wrap)
         om.addAction(self.m_wrap)
+        self.m_rot_auto = self._check_option("m_rot_auto", "rot_autosave", False)
         self.m_subfolders = self._check_option("m_subfolders", "subfolders", False,
                                                self._set_subfolders)
         self.m_overlay = self._check_option("m_overlay", "overlay", False,
@@ -2103,6 +2110,7 @@ class MainWindow(QMainWindow):
         self.m_wallpaper.setEnabled(self._print_image() is not None)
         self.m_delete.setEnabled(has)
         self.m_rename.setEnabled(has)
+        self.m_rotate.setEnabled(has)
         self.m_save_rot.setEnabled(has and self._rot(self.index) != 0)
         self.menu.popup(gpos)
 
@@ -2579,6 +2587,11 @@ class MainWindow(QMainWindow):
     def _on_image_loaded(self, path, entry):
         self.pending.pop(path, None)
         idx = self.pos.get(path)
+        if path in self._stale:       # decoded before the rotation was saved: decode again
+            self._stale.discard(path)
+            if idx is not None and self._dist(idx) <= 2:
+                self._request(idx, 2)
+            return
         if idx is None or self._dist(idx) > 2:
             return
         if not entry.ok and not _pil_ready and ensure_pil():
@@ -2696,23 +2709,34 @@ class MainWindow(QMainWindow):
         path = self.files[self.index]
         self.rotations[path] = (self.rotations.get(path, 0) + 90) % 360
         self._push_view(reset=False)
+        if self.m_rot_auto.isChecked():
+            self.save_rotation(auto=True)
 
-    def save_rotation(self):
-        """Write the view rotation into the file (menu: Save rotation to file)."""
+    def save_rotation(self, auto=False):
+        """Write the view rotation into the file (menu: Save rotation to file).
+        auto: right after rotating (Settings option); an unsupported format then
+        just stays rotated on screen, with a short notice instead of a question box."""
         if not self.files:
             return
         path = self.files[self.index]
         rot = self._rot(self.index)
         if not rot:
             return
-        if (os.path.splitext(path)[1].lower() not in ROT_SAVE_EXTS
-                or rotation_format(path) is None):       # e.g. a HEIC named .jpg
-            QMessageBox.information(self, APP_NAME, tr("rot_unsupported"))
-            return
         e = self.cache.get(path)
-        if e is not None and e.animated:
-            QMessageBox.information(self, APP_NAME, tr("rot_unsupported"))
+        if (os.path.splitext(path)[1].lower() not in ROT_SAVE_EXTS
+                or rotation_format(path) is None         # e.g. a HEIC named .jpg
+                or (e is not None and e.animated)):
+            if auto:
+                self.show_toast(tr("rot_view_only"), 2500)
+            else:
+                QMessageBox.information(self, APP_NAME, tr("rot_unsupported"))
             return
+        task = self.pending.get(path)
+        if task is not None:          # still decoding the file as it was: that result is stale
+            if self.pool.tryTake(task):
+                del self.pending[path]
+            else:
+                self._stale.add(path)
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
             save_rotation(path, rot)
@@ -2727,6 +2751,8 @@ class MainWindow(QMainWindow):
             self.cache[path] = Entry(e.full.transformed(QTransform().rotate(rot)),
                                      e.preview.transformed(QTransform().rotate(rot)))
         self._request_thumb(path, force=True)
+        if path not in self.cache:
+            self._request(self.index, 2)
         self._push_view(reset=True)
         self.show_toast(tr("rot_saved"))
 
