@@ -140,6 +140,7 @@ TEXT = {
     "m_repeat": ("반복하기", "Repeat"),
     "m_info": ("파일 정보 / EXIF", "File info / EXIF"),
     "m_confirm_delete": ("삭제 시 확인 묻기", "Ask before deleting"),
+    "m_wrap": ("맨 처음/마지막으로 이어서 넘기기", "Wrap around (last → first)"),
     "info_title": ("파일 정보 - {name}", "File info - {name}"),
     "close": ("닫기", "Close"),
     "i_file": ("파일", "File"),
@@ -1228,7 +1229,7 @@ class MainWindow(QMainWindow):
         self.signals.thumb_loaded.connect(self._on_thumb_loaded)
 
         self.view = ImageView()
-        self.view.request_nav.connect(lambda d: self.go(self.index + d))
+        self.view.request_nav.connect(lambda d: self.go(self._nb(self.index + d)))
         self.view.tapped.connect(self._on_tap)
         self.view.menu_requested.connect(self.show_menu)
         self.view.zoom_changed.connect(self._on_zoom)
@@ -1366,6 +1367,10 @@ class MainWindow(QMainWindow):
         self.m_confirm.setChecked(self.settings.value("confirm_delete", True, type=bool))
         self.m_confirm.toggled.connect(lambda on: self.settings.setValue("confirm_delete", on))
         self.menu.addAction(self.m_confirm)
+        self.m_wrap = QAction(tr("m_wrap"), self.menu, checkable=True)
+        self.m_wrap.setChecked(self.settings.value("wrap", False, type=bool))
+        self.m_wrap.toggled.connect(self._set_wrap)
+        self.menu.addAction(self.m_wrap)
         self.menu.addSeparator()
         self.m_about = self._menu_action(tr("m_about"), self.show_about, "F1")
 
@@ -1490,7 +1495,7 @@ class MainWindow(QMainWindow):
             return
         i = max(0, min(len(self.files) - 1, i))
         self.index = i
-        wanted = [i, i + 1, i - 1]
+        wanted = [i, self._nb(i + 1), self._nb(i - 1)]
         wanted_paths = {self.files[k] for k in wanted if 0 <= k < len(self.files)}
         for path, task in list(self.pending.items()):      # drop stale queued loads
             if path not in wanted_paths and self.pool.tryTake(task):
@@ -1503,6 +1508,24 @@ class MainWindow(QMainWindow):
         if self._slide_on:
             self.slide_timer.start(self.slide_seconds * 1000)
 
+    def _wraps(self):
+        return self.m_wrap.isChecked() and len(self.files) > 1
+
+    def _nb(self, i):
+        """Index i with wrap-around applied (last + 1 -> first) when it is turned on."""
+        return i % len(self.files) if self._wraps() else i
+
+    def _dist(self, i):
+        d = abs(i - self.index)
+        return min(d, len(self.files) - d) if self._wraps() else d
+
+    def _set_wrap(self, on):
+        self.settings.setValue("wrap", on)
+        if 0 <= self.index < len(self.files):
+            for k in (self._nb(self.index + 1), self._nb(self.index - 1)):
+                self._request(k, 1)
+            self._push_view(reset=False)
+
     def _request(self, i, prio):
         if not 0 <= i < len(self.files):
             return
@@ -1514,18 +1537,20 @@ class MainWindow(QMainWindow):
         self.pool.start(task, prio)
 
     def _trim_cache(self):
-        keep = {self.files[k] for k in range(self.index - 2, self.index + 3)
-                if 0 <= k < len(self.files)}
+        keep = {self.files[self._nb(k)] for k in range(self.index - 2, self.index + 3)
+                if 0 <= self._nb(k) < len(self.files)}
         for path in list(self.cache):
             if path not in keep:
                 del self.cache[path]
 
     def _entry(self, i):
+        i = self._nb(i)
         if 0 <= i < len(self.files):
             return self.cache.get(self.files[i])
         return None
 
     def _rot(self, i):
+        i = self._nb(i)
         if 0 <= i < len(self.files):
             return self.rotations.get(self.files[i], 0)
         return 0
@@ -1535,7 +1560,7 @@ class MainWindow(QMainWindow):
         self.view.set_images(
             self._entry(i), self._entry(i - 1), self._entry(i + 1),
             (self._rot(i - 1), self._rot(i), self._rot(i + 1)),
-            i > 0, i < len(self.files) - 1,
+            i > 0 or self._wraps(), i < len(self.files) - 1 or self._wraps(),
             os.path.basename(self.files[i]), reset)
 
     def _update_ui(self):
@@ -1666,13 +1691,13 @@ class MainWindow(QMainWindow):
     def _on_image_loaded(self, path, entry):
         self.pending.pop(path, None)
         idx = self.pos.get(path)
-        if idx is None or abs(idx - self.index) > 2:
+        if idx is None or self._dist(idx) > 2:
             return
         if not entry.ok and not _pil_ready and ensure_pil():
             self._request(idx, 2)     # retry with Pillow: e.g. a HEIC named .jpg
             return
         self.cache[path] = entry
-        if abs(idx - self.index) <= 1:
+        if self._dist(idx) <= 1:
             self._push_view(reset=False)
 
     def _on_thumb_loaded(self, path, img):
@@ -1840,7 +1865,7 @@ class MainWindow(QMainWindow):
         if i is None:
             self.stop_slideshow()
             return
-        if i == self.index + 1 and not self.view.is_zoomed():
+        if i == self._nb(self.index + 1) and not self.view.is_zoomed():
             self.view.animate_nav(+1)
         else:
             self.go(i)
