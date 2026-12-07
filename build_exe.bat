@@ -1,14 +1,14 @@
 @echo off
-REM Build dist\YorongViewer\YorongViewer.exe (folder build: starts faster than --onefile,
+REM Build dist\YolongViewer\YolongViewer.exe (folder build: starts faster than --onefile,
 REM and keeps the Qt DLLs replaceable as the LGPL requires).
 REM   build_exe.bat      -> build and wait for a key
 REM   build_exe.bat ci   -> build without waiting (GitHub Actions)
 setlocal
 cd /d "%~dp0"
-set OUT=dist\YorongViewer
+set OUT=dist\YolongViewer
 
 python -m PyInstaller --noconfirm --clean --windowed --onedir ^
-  --name YorongViewer ^
+  --name YolongViewer ^
   --exclude-module PySide6.QtWebEngineCore ^
   --exclude-module PySide6.QtWebEngineWidgets ^
   --exclude-module PySide6.QtQml ^
@@ -16,7 +16,7 @@ python -m PyInstaller --noconfirm --clean --windowed --onedir ^
   --exclude-module PySide6.Qt3DCore ^
   --exclude-module PySide6.QtMultimedia ^
   --exclude-module PySide6.QtPdf ^
-  yorong_viewer.py
+  yolong_viewer.py
 if errorlevel 1 goto :fail
 
 REM ---- license files next to the exe ----
@@ -33,7 +33,7 @@ if exist "%PYLIC%" (
 )
 
 echo.
-echo Done: %OUT%\YorongViewer.exe
+echo Done: %OUT%\YolongViewer.exe
 if /i not "%~1"=="ci" pause
 exit /b 0
 

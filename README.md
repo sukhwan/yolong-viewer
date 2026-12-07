@@ -1,4 +1,4 @@
-# Yorong Viewer (요롱 뷰어)
+# Yolong Viewer (요롱 뷰어)
 
 터치스크린 노트북에서 **휴대폰처럼 손가락으로 사진을 넘겨 보는** Windows용 이미지 뷰어입니다.
 
@@ -6,7 +6,7 @@ A touch-friendly image viewer for Windows: swipe left/right to change photos and
 
 ## 다운로드
 
-[Releases](https://github.com/sukhwan/yorong-viewer/releases) 페이지에서 `YorongViewer-버전-win64.zip`을 받아 압축을 풀고 `YorongViewer.exe`를 실행하세요.
+[Releases](https://github.com/sukhwan/yolong-viewer/releases) 페이지에서 `YolongViewer-버전-win64.zip`을 받아 압축을 풀고 `YolongViewer.exe`를 실행하세요.
 
 > **"Windows의 PC 보호" 경고가 뜨는 경우**
 > 이 프로그램은 아직 코드 서명이 되어 있지 않아 처음 실행할 때 SmartScreen 경고가 뜰 수 있습니다.
@@ -35,7 +35,7 @@ jpg, jpeg, png, bmp, gif(첫 프레임), webp, tif/tiff, ico. 사진의 EXIF 회
 ## 사진 더블클릭 시 이 뷰어로 열기
 
 1. 사진 파일 오른쪽 클릭 → **연결 프로그램** → **다른 앱 선택**
-2. **PC에서 앱 선택** → `YorongViewer.exe` 선택
+2. **PC에서 앱 선택** → `YolongViewer.exe` 선택
 3. **항상** 선택
 
 jpg, png 등 형식마다 한 번씩 지정해야 합니다.
@@ -44,7 +44,7 @@ jpg, png 등 형식마다 한 번씩 지정해야 합니다.
 
 ```powershell
 pip install -r requirements.txt
-python yorong_viewer.py "C:\사진\IMG_0001.jpg"
+python yolong_viewer.py "C:\사진\IMG_0001.jpg"
 ```
 
 `run.bat`은 콘솔 창 없이 실행합니다.
@@ -56,12 +56,12 @@ pip install pyinstaller
 build_exe.bat
 ```
 
-결과: `dist\YorongViewer\YorongViewer.exe` (폴더 통째로 배포하세요)
+결과: `dist\YolongViewer\YolongViewer.exe` (폴더 통째로 배포하세요)
 
 GitHub에 `v1.0.0` 같은 태그를 push하면 GitHub Actions가 exe를 빌드해서 Releases에 zip을 자동으로 올립니다.
 
 ## 라이선스
 
-- Yorong Viewer: [MIT License](LICENSE) © 2026 sukhwan
+- Yolong Viewer: [MIT License](LICENSE) © 2026 sukhwan
 - Qt / PySide6: GNU LGPL v3 (Qt 라이브러리는 프로그램 폴더에서 교체할 수 있습니다)
 - 그 밖의 구성 요소: [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt)

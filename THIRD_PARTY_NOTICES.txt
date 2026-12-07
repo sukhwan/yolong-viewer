@@ -1,8 +1,8 @@
-Yorong Viewer - Third-party software notices
+Yolong Viewer - Third-party software notices
 =============================================
 
-Yorong Viewer itself is distributed under the MIT License (see LICENSE).
-The Windows program (YorongViewer.exe and the files next to it) also contains
+Yolong Viewer itself is distributed under the MIT License (see LICENSE).
+The Windows program (YolongViewer.exe and the files next to it) also contains
 the following third-party software, each under its own license.
 The license texts are in the "licenses" folder.
 
@@ -13,7 +13,7 @@ Copyright (C) The Qt Company Ltd. and other contributors.
 License: GNU Lesser General Public License v3 (LGPL-3.0-only)
          licenses/LGPL-3.0.txt, licenses/GPL-3.0.txt
 
-Yorong Viewer uses Qt and PySide6 unmodified, as dynamically linked
+Yolong Viewer uses Qt and PySide6 unmodified, as dynamically linked
 libraries (Qt6*.dll, pyside6*.dll, shiboken6*.dll and the PySide6 modules in
 the "_internal" folder). You may replace these libraries with your own
 compatible builds of the same Qt / PySide6 version.
@@ -24,7 +24,7 @@ Source code:
                   https://code.qt.io/cgit/pyside/pyside-setup.git/
   Qt            : https://download.qt.io/official_releases/qt/
 If you cannot get the source code from these locations, open an issue at
-https://github.com/sukhwan/yorong-viewer and a copy will be provided.
+https://github.com/sukhwan/yolong-viewer and a copy will be provided.
 
 Qt itself contains third-party components (for example libjpeg-turbo,
 libpng, zlib, FreeType, HarfBuzz, libwebp, libtiff, PCRE2, double-conversion).

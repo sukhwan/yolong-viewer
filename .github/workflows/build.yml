@@ -36,14 +36,14 @@ jobs:
         shell: pwsh
         run: |
           $ver = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}" } else { "dev-" + "${{ github.sha }}".Substring(0, 7) }
-          $zip = "YorongViewer-$ver-win64.zip"
-          Compress-Archive -Path dist\YorongViewer -DestinationPath $zip
+          $zip = "YolongViewer-$ver-win64.zip"
+          Compress-Archive -Path dist\YolongViewer -DestinationPath $zip
           "zip=$zip" >> $env:GITHUB_OUTPUT
 
       - uses: actions/upload-artifact@v4
         with:
-          name: YorongViewer-win64
-          path: dist/YorongViewer
+          name: YolongViewer-win64
+          path: dist/YolongViewer
 
       - name: Release
         if: github.ref_type == 'tag'

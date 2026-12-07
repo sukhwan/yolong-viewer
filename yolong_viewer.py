@@ -1,7 +1,7 @@
-"""Yorong Viewer - touch friendly image viewer for Windows (PySide6).
+"""Yolong Viewer - touch friendly image viewer for Windows (PySide6).
 
 Copyright (c) 2026 sukhwan. MIT License, see LICENSE.
-https://github.com/sukhwan/yorong-viewer
+https://github.com/sukhwan/yolong-viewer
 
 Gestures
   - 1 finger / mouse drag left-right : previous / next photo (when not zoomed)
@@ -11,7 +11,7 @@ Gestures
   - mouse wheel, touchpad pinch       : zoom
   - single tap in full screen         : show / hide the bars
 
-Usage:  python yorong_viewer.py [image file or folder]
+Usage:  python yolong_viewer.py [image file or folder]
 """
 
 import os
@@ -36,9 +36,9 @@ from PySide6.QtWidgets import (
 
 __version__ = "1.0.0"
 
-APP_NAME = "Yorong Viewer"
-ORG_NAME = "YorongViewer"
-HOMEPAGE = "https://github.com/sukhwan/yorong-viewer"
+APP_NAME = "Yolong Viewer"
+ORG_NAME = "YolongViewer"
+HOMEPAGE = "https://github.com/sukhwan/yolong-viewer"
 
 BG_COLOR = QColor("#1b1b1b")
 GAP = 24                 # px between neighbouring photos while swiping
