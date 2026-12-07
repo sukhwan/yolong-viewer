@@ -1267,7 +1267,15 @@ class ImageView(QWidget):
         y = (self.height() - self.btn_prev.height()) // 2
         self.btn_prev.move(12, y)
         self.btn_next.move(self.width() - self.btn_next.width() - 12, y)
-        if self.is_zoomed():
+        # zoomed in at the old size? (at the new, smaller size a fitted photo would look
+        # zoomed, e.g. when the bars come back in full screen, and stay too big)
+        old = e.oldSize()
+        if old.width() > 0 and old.height() > 0:
+            zoomed = (self.cur is not None and self.cur.ok
+                      and self.scale > self._fit_for(self.cur, self.rot, old) * 1.01)
+        else:
+            zoomed = self.is_zoomed()
+        if zoomed and self.scale > self.fit_scale():   # (a bigger window may fit it whole)
             self.pan = self._clamp_pan(self.pan, self.scale)
         else:
             self.scale = self.fit_scale()
@@ -1345,11 +1353,12 @@ class ImageView(QWidget):
         w, h = e.full.width(), e.full.height()
         return (h, w) if rot % 180 else (w, h)
 
-    def _fit_for(self, e, rot):
+    def _fit_for(self, e, rot, size=None):
         lw, lh = self._logical_size(e, rot)
-        if self.width() <= 0 or self.height() <= 0:
+        w, h = (size.width(), size.height()) if size is not None else (self.width(), self.height())
+        if w <= 0 or h <= 0:
             return 1.0
-        s = min(self.width() / lw, self.height() / lh)
+        s = min(w / lw, h / lh)
         return s if self.enlarge_small else min(s, 1.0)         # 1.0: never enlarge
 
     def fit_scale(self):
