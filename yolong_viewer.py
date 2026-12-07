@@ -2945,7 +2945,9 @@ class MainWindow(QMainWindow):
         if item is not None and not img.isNull():
             pix = QPixmap.fromImage(img)
             pix.setDevicePixelRatio(self.devicePixelRatioF())
-            item.setIcon(QIcon(pix))
+            icon = QIcon(pix)
+            icon.addPixmap(pix, QIcon.Mode.Selected)     # no blue tint: the white frame marks it
+            item.setIcon(icon)
 
     # ---- actions ----------------------------------------------------------
     def _print_image(self):
