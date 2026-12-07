@@ -33,6 +33,7 @@ The program starts in the language you chose in the installer (Korean or English
 | Sort by name, date modified, date taken (EXIF) or file size, ascending or descending | Menu > Sort by | Right click > Sort by |
 | Go from the last photo to the first (and back) | Turn on **Wrap around** in the menu, then swipe as usual | ← → as usual |
 | Copy to clipboard (as shown, rotation included) | Menu > Copy to clipboard | Ctrl+C |
+| Show the file in File Explorer | Menu > Show in File Explorer | Ctrl+E |
 | Print (as shown, rotation included, fitted to the page) | 🖨 Print | Ctrl+P |
 | Delete (moves the photo to the Recycle Bin; turn off **Ask before deleting** in the menu to skip the question) | 🗑 Delete | Delete, then Enter |
 | About | ⓘ | F1 |

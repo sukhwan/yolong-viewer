@@ -25,7 +25,7 @@ from collections import OrderedDict
 
 from PySide6.QtCore import (
     QEasingCurve, QEvent, QFile, QLocale, QObject, QPointF, QRectF, QRunnable, QSettings,
-    QPoint, QSize, QSizeF, Qt, QThreadPool, QTimer, QVariantAnimation, Signal,
+    QPoint, QProcess, QSize, QSizeF, Qt, QThreadPool, QTimer, QVariantAnimation, Signal,
 )
 from PySide6.QtGui import (
     QAction, QActionGroup, QColor, QEventPoint, QFont, QGuiApplication, QIcon, QImage,
@@ -153,6 +153,7 @@ TEXT = {
     "m_repeat": ("반복하기", "Repeat"),
     "m_info": ("파일 정보 / EXIF", "File info / EXIF"),
     "m_confirm_delete": ("삭제 시 확인 묻기", "Ask before deleting"),
+    "m_explorer": ("탐색기에서 파일 위치 열기", "Show in File Explorer"),
     "m_copy": ("클립보드로 복사", "Copy to clipboard"),
     "copied": ("클립보드에 복사했습니다", "Copied to the clipboard"),
     "m_wheel": ("마우스 휠", "Mouse wheel"),
@@ -1497,6 +1498,7 @@ class MainWindow(QMainWindow):
         self._action("Slideshow", self.toggle_slideshow, ["F5"], i18n=False)
         self._action("File info", self.show_info, ["I"], i18n=False)
         self._action("Copy", self.copy_photo, ["Ctrl+C"], i18n=False)
+        self._action("Show in Explorer", self.show_in_explorer, ["Ctrl+E"], i18n=False)
 
     def _menu_action(self, text, slot, shortcut=None):
         a = QAction(text, self.menu)
@@ -1515,6 +1517,7 @@ class MainWindow(QMainWindow):
         self._build_slide_menu()
         self.m_info = self._menu_action(tr("m_info"), self.show_info, "I")
         self.m_copy = self._menu_action(tr("m_copy"), self.copy_photo, "Ctrl+C")
+        self.m_explorer = self._menu_action(tr("m_explorer"), self.show_in_explorer, "Ctrl+E")
         self.menu.addSeparator()
         self.m_print = self._menu_action(tr("m_print"), self.print_photo, "Ctrl+P")
         self.m_delete = self._menu_action(tr("m_delete"), self.delete_photo, "Delete")
@@ -1679,6 +1682,7 @@ class MainWindow(QMainWindow):
         self.m_slide.setEnabled(len(self.files) > 1 or self.slideshow_running())
         self.m_print.setEnabled(has)
         self.m_info.setEnabled(has)
+        self.m_explorer.setEnabled(has)
         self.m_copy.setEnabled(self._print_image() is not None)
         self.m_delete.setEnabled(has)
         self.menu.popup(gpos)
@@ -1980,6 +1984,18 @@ class MainWindow(QMainWindow):
         img = e.full
         rot = self._rot(self.index)
         return img.transformed(QTransform().rotate(rot)) if rot else img
+
+    def show_in_explorer(self):
+        """Open the photo's folder in File Explorer with the file selected."""
+        if not self.files:
+            return
+        path = os.path.normpath(self.files[self.index])
+        if sys.platform == "win32":
+            QProcess.startDetached("explorer.exe", ["/select,", path])
+        else:
+            from PySide6.QtGui import QDesktopServices
+            from PySide6.QtCore import QUrl
+            QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.dirname(path)))
 
     def copy_photo(self):
         img = self._print_image()
