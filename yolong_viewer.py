@@ -42,6 +42,24 @@ HOMEPAGE = "https://github.com/sukhwan/yolong-viewer"
 # assets/ sits next to this file, or inside PyInstaller's _internal folder
 BASE_DIR = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
 ICON_PATH = os.path.join(BASE_DIR, "assets", "yolong.ico")
+TITLE_BAR_COLOR = QColor("#232323")    # same as the toolbar -> one dark top area
+TITLE_TEXT_COLOR = QColor("#EDEDED")
+
+
+def set_title_bar_color(widget, bg, fg):
+    """Colour the native Windows title bar (Windows 11 22000+; ignored elsewhere)."""
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+        from ctypes import wintypes
+        hwnd = wintypes.HWND(int(widget.winId()))
+        dwm = ctypes.windll.dwmapi
+        for attr, c in ((35, bg), (36, fg), (34, bg)):   # caption, text, border
+            ref = wintypes.DWORD(c.red() | (c.green() << 8) | (c.blue() << 16))
+            dwm.DwmSetWindowAttribute(hwnd, attr, ctypes.byref(ref), ctypes.sizeof(ref))
+    except Exception:
+        pass
 
 BG_COLOR = QColor("#1b1b1b")
 GAP = 24                 # px between neighbouring photos while swiping
@@ -759,6 +777,10 @@ class MainWindow(QMainWindow):
         if path:
             QTimer.singleShot(0, lambda: self.open_path(path))
         self.view.setFocus()
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        set_title_bar_color(self, TITLE_BAR_COLOR, TITLE_TEXT_COLOR)
 
     # ---- UI construction ------------------------------------------------
     def _action(self, text, slot, shortcuts=(), checkable=False, tip=None):
