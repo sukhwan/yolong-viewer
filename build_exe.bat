@@ -17,7 +17,6 @@ python -m PyInstaller --noconfirm --clean --windowed --onedir ^
   --exclude-module PySide6.QtQuick ^
   --exclude-module PySide6.Qt3DCore ^
   --exclude-module PySide6.QtMultimedia ^
-  --exclude-module PySide6.QtPdf ^
   yolong_viewer.py
 if errorlevel 1 goto :fail
 

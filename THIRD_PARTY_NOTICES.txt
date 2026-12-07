@@ -27,7 +27,8 @@ If you cannot get the source code from these locations, open an issue at
 https://github.com/sukhwan/yolong-viewer and a copy will be provided.
 
 Qt itself contains third-party components (for example libjpeg-turbo,
-libpng, zlib, FreeType, HarfBuzz, libwebp, libtiff, PCRE2, double-conversion).
+libpng, zlib, FreeType, HarfBuzz, libwebp, libtiff, PCRE2, double-conversion,
+and PDFium in the Qt PDF module that shows PDF pages).
 Their licenses and copyright notices are listed at
   https://doc.qt.io/qt-6/licenses-used-in-qt.html
 

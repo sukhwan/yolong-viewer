@@ -61,11 +61,13 @@ While a photo is zoomed in, swiping moves around inside the photo instead of cha
 | Animated images | **GIF, WebP** (animation plays) |
 | Camera RAW | CR2, CR3, NEF, NRW, ARW, DNG, ORF, RW2, RAF, PEF, SRW and more |
 | Photoshop | PSD (8-bit RGB / CMYK / grayscale) |
+| PDF | **PDF** (each page is shown like a photo: swipe, zoom, thumbnails, two pages side by side) |
 
 - The EXIF orientation of photos is respected.
 - For RAW files the JPEG preview that the camera embeds in the file is shown. It is fast and good enough for viewing, but some older cameras embed only a small preview.
 - For PSD files the merged image of all layers is shown. Files saved in Photoshop with **Maximize Compatibility** turned off may show a blank image, and 16/32-bit PSD and PSB files can't be opened.
 - Very large animations (over 400 MB for all frames together) show only the first frame.
+- Opening a PDF lists its pages instead of the folder's photos. Pages are shown as pictures, so text can't be selected or searched (use a PDF reader such as Edge for that), and password-protected PDFs can't be opened. Pages can be turned on screen and copied or printed as shown, but not deleted or renamed.
 
 ## Open photos with this viewer on double-click
 

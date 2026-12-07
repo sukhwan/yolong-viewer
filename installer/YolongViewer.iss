@@ -83,7 +83,7 @@ Root: HKA; Subkey: "{#CapKey}"; ValueType: string; ValueName: "ApplicationName";
 Root: HKA; Subkey: "{#CapKey}"; ValueType: string; ValueName: "ApplicationDescription"; ValueData: "Touch friendly image viewer"; Tasks: assoc
 Root: HKA; Subkey: "{#CapKey}"; ValueType: string; ValueName: "ApplicationIcon"; ValueData: "{app}\{#AppExe},0"; Tasks: assoc
 Root: HKA; Subkey: "Software\RegisteredApplications"; ValueType: string; ValueName: "{#AppName}"; ValueData: "{#CapKey}"; Flags: uninsdeletevalue; Tasks: assoc
-#define Exts "jpg jpeg jpe jfif png bmp gif webp tif tiff heic heif hif avif psd cr2 cr3 nef nrw arw dng orf rw2 raf pef srw "
+#define Exts "jpg jpeg jpe jfif png bmp gif webp tif tiff heic heif hif avif psd cr2 cr3 nef nrw arw dng orf rw2 raf pef srw pdf "
 #define Rest Exts
 #define Ext ""
 #sub AssocExt

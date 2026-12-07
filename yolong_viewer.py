@@ -21,6 +21,7 @@ import os
 import random
 import re
 import sys
+import threading
 import time
 from collections import OrderedDict
 
@@ -251,6 +252,17 @@ TEXT = {
     "m_small_actual": ("원래 크기로 보기", "Show at actual size"),
     "m_small_fit": ("화면에 맞게 확대", "Enlarge to fit the window"),
     "m_settings": ("설정", "Settings"),
+    "filter_pdf": ("PDF", "PDF"),
+    "pdf_page": ("{n}쪽", "page {n}"),
+    "pdf_failed": ("PDF를 열 수 없습니다:\n{name}", "Couldn't open the PDF:\n{name}"),
+    "pdf_password": ("암호가 걸린 PDF는 열 수 없습니다:\n{name}", "Password-protected PDFs can't be opened:\n{name}"),
+    "pdf_blocked": ("PDF의 페이지는 삭제하거나 이름을 바꿀 수 없습니다",
+                    "Pages of a PDF can't be deleted or renamed"),
+    "i_pages": ("페이지", "Pages"),
+    "i_page": ("이 페이지", "This page"),
+    "i_page_size": ("페이지 크기", "Page size"),
+    "i_title": ("제목", "Title"),
+    "i_author": ("만든 사람", "Author"),
     "m_spread": ("2장씩 보기 (책)", "Two pages side by side (books)"),
     "m_spread_off": ("끄기 - 한 장씩", "Off - one page at a time"),
     "m_spread_cover": ("켜기 - 첫 장은 표지로 따로", "On - first page alone (cover)"),
@@ -824,8 +836,70 @@ def save_rotation(path, degrees):
             os.remove(tmp)
 
 
+PDF_SEP = "|"              # "book.pdf|3" = page 4 of book.pdf ("|" can't be in a Windows path)
+PDF_FULL_PX = 3200         # long edge a PDF page is drawn at: sharp when zoomed in 2-3x
+_pdf_local = threading.local()
+
+
+def pdf_page_path(pdf, n):
+    return f"{pdf}{PDF_SEP}{n}"
+
+
+def pdf_page(path):
+    """(PDF path, page number from 0) for a PDF page entry, else None."""
+    pdf, sep, n = path.rpartition(PDF_SEP)
+    return (pdf, int(n)) if sep and n.isdigit() else None
+
+
+def pdf_open(path):
+    """(QPdfDocument or None, error key or None). One document is kept per thread."""
+    from PySide6.QtPdf import QPdfDocument
+    try:
+        stamp = os.stat(path).st_mtime_ns
+    except OSError:
+        return None, "pdf_failed"
+    held = getattr(_pdf_local, "doc", None)
+    if held is not None and held[0] == path and held[1] == stamp:
+        return held[2], None
+    doc = QPdfDocument()
+    err = doc.load(path)
+    if err != QPdfDocument.Error.None_ or doc.pageCount() < 1:
+        return None, ("pdf_password" if err in (QPdfDocument.Error.IncorrectPassword,
+                                                QPdfDocument.Error.UnsupportedSecurityScheme)
+                      else "pdf_failed")
+    _pdf_local.doc = (path, stamp, doc)
+    return doc, None
+
+
+def read_pdf_page(pdf, n, long_edge=PDF_FULL_PX):
+    """Page n of a PDF drawn on white paper, its long edge `long_edge` pixels."""
+    doc, _ = pdf_open(pdf)
+    if doc is None or not 0 <= n < doc.pageCount():
+        return QImage()
+    pt = doc.pagePointSize(n)
+    if pt.width() <= 0 or pt.height() <= 0:
+        return QImage()
+    k = long_edge / max(pt.width(), pt.height())
+    size = QSize(max(1, round(pt.width() * k)), max(1, round(pt.height() * k)))
+    page = doc.render(n, size)
+    out = QImage(size, QImage.Format.Format_RGB32)
+    out.fill(QColor("white"))                   # pages are drawn on a transparent background
+    if not page.isNull():
+        q = QPainter(out)
+        q.drawImage(0, 0, page)
+        q.end()
+    return out
+
+
 def read_image(path, thumb=None):
     """Decode any supported file (EXIF orientation applied). thumb: QSize hint."""
+    page = pdf_page(path)
+    if page is not None:
+        try:
+            return read_pdf_page(page[0], page[1],
+                                 max(thumb.width(), thumb.height()) if thumb else PDF_FULL_PX)
+        except Exception:
+            return QImage()
     ext = os.path.splitext(path)[1].lower()
     try:
         if ext in RAW_EXTS:
@@ -1792,6 +1866,7 @@ class MainWindow(QMainWindow):
         self._server = None           # receives files opened while this window is open
         self._overlay_cache = {}      # path -> shooting info line
         self.spread = None            # two pages side by side: None, "cover" or "pairs"
+        self.pdf = None               # the PDF whose pages are the list (None: photos)
         self._spread_cache = {}       # (paths, rotations, full) -> (page entries, joined Entry)
         self._thumb_tasks = {}        # path -> queued / running ThumbTask
         self._thumb_done = set()      # paths whose thumbnail is shown now
@@ -2116,7 +2191,7 @@ class MainWindow(QMainWindow):
             self.sort_by = by
         if desc is not None:
             self.sort_desc = bool(desc)
-        if not self.files:
+        if not self.files or self.pdf:          # a PDF's pages stay in page order
             return
         current = self.files[self.index]
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
@@ -2177,20 +2252,20 @@ class MainWindow(QMainWindow):
         self.m_copy.setEnabled(self._print_image() is not None)
         self.m_wallpaper.setEnabled(self._print_image() is not None)
         single = has and not self.spread                 # two pages shown: no file changes
-        self.m_delete.setEnabled(single)
-        self.m_rename.setEnabled(single)
+        self.m_delete.setEnabled(single and not self.pdf)
+        self.m_rename.setEnabled(single and not self.pdf)
         self.m_rotate.setEnabled(single)
         self.m_rotate_left.setEnabled(single)
-        self.m_save_rot.setEnabled(single and self._rot(self.index) != 0)
+        self.m_save_rot.setEnabled(single and not self.pdf and self._rot(self.index) != 0)
         self.menu.popup(gpos)
 
     # ---- opening --------------------------------------------------------
     def open_dialog(self):
         start = self.folder or self.settings.value("last_folder", "")
-        pattern = " ".join("*" + e for e in sorted(self.exts))
+        pattern = " ".join("*" + e for e in sorted(self.exts | {".pdf"}))
         path, _ = QFileDialog.getOpenFileName(
             self, tr("open_title"), start,
-            f"{tr('filter_images')} ({pattern});;{tr('filter_all')} (*.*)")
+            f"{tr('filter_images')} ({pattern});;{tr('filter_pdf')} (*.pdf);;{tr('filter_all')} (*.*)")
         if path:
             self.open_path(path)
 
@@ -2198,6 +2273,9 @@ class MainWindow(QMainWindow):
         """Open a photo (its folder becomes the list) or a folder. `folder`: list this
         folder instead of the photo's own (a photo in a subfolder of it)."""
         path = os.path.abspath(path)
+        if os.path.isfile(path) and path.lower().endswith(".pdf"):
+            self._open_pdf(path)
+            return
         if os.path.isdir(path):
             folder, target = path, None
         elif os.path.isfile(path):
@@ -2257,6 +2335,26 @@ class MainWindow(QMainWindow):
 
         if any(os.path.splitext(f)[1].lower() in PIL_EXTS for f in files):
             ensure_pil()              # before any worker needs Pillow
+        start = 0
+        if target:
+            start = next(i for i, f in enumerate(files) if same_path(target, f))
+        self._show_files(folder, files, start)
+        if stopped:
+            self.show_toast(tr("scan_stopped", n=f"{len(files):,}"), 4000)
+        elif cut:
+            self.show_toast(tr("too_many", n=f"{MAX_FILES:,}"), 4000)
+
+    def _open_pdf(self, path, page=0):
+        """Open a PDF: its pages become the list, like the photos of a folder."""
+        doc, err = pdf_open(path)
+        if doc is None:
+            QMessageBox.warning(self, APP_NAME, tr(err, name=os.path.basename(path)))
+            return
+        files = [pdf_page_path(path, k) for k in range(doc.pageCount())]
+        self._show_files(os.path.dirname(path), files, min(page, len(files) - 1), pdf=path)
+
+    def _show_files(self, folder, files, start, pdf=None):
+        """Make `files` the list (photos of a folder, or pages of a PDF) and show one."""
         self.stop_slideshow()
         self.pool.clear()
         self._cancel_thumbs()
@@ -2266,24 +2364,20 @@ class MainWindow(QMainWindow):
         self.pending.clear()
         self.folder = folder
         self.files = files
+        self.pdf = pdf
         self.pos = {f: i for i, f in enumerate(files)}
+        self._spread_cache.clear()
+        self._slide_queue = []
         self.settings.setValue("last_folder", folder)
-
-        start = 0
-        if target:
-            start = next(i for i, f in enumerate(files) if same_path(target, f))
+        self._update_actions()
         self._fill_thumbs(start)
         self.index = -1
         self.go(start)
-        if stopped:
-            self.show_toast(tr("scan_stopped", n=f"{len(files):,}"), 4000)
-        elif cut:
-            self.show_toast(tr("too_many", n=f"{MAX_FILES:,}"), 4000)
 
     def _set_subfolders(self, on):
         """Reopen the folder with / without its subfolders, staying on the same photo."""
         self.subfolders = on
-        if not self.files:
+        if not self.files or self.pdf:          # a PDF's pages: nothing to reopen
             return
         cur = self.files[self.index]
         if not os.path.isfile(cur):
@@ -2294,7 +2388,11 @@ class MainWindow(QMainWindow):
             self.open_path(cur)       # the folder of the photo on screen
 
     def _shown_name(self, path):
-        """File name, with its subfolder when subfolders are included."""
+        """File name, with its subfolder when subfolders are included; for a PDF page
+        "book.pdf · page 3"."""
+        page = pdf_page(path)
+        if page is not None:
+            return f"{os.path.basename(page[0])} · {tr('pdf_page', n=page[1] + 1)}"
         if self.subfolders and self.folder:
             try:
                 return os.path.relpath(path, self.folder)
@@ -2308,7 +2406,7 @@ class MainWindow(QMainWindow):
         self.thumbs.clear()
         for f in self.files:
             it = QListWidgetItem(self._thumb_placeholder, "")
-            it.setToolTip(os.path.basename(f))
+            it.setToolTip(self._shown_name(f))
             it.setSizeHint(THUMB_SIZE + QSize(10, 10))
             self.thumbs.addItem(it)
         self._thumb_timer.start()     # only the part of the strip that can be seen is loaded
@@ -2469,8 +2567,7 @@ class MainWindow(QMainWindow):
         """Settings > Two pages side by side: off / cover page alone / in pairs."""
         self.spread = None if value == "off" else value
         self._spread_cache.clear()
-        for a in (self.act_rotate, self.act_rotate_left, self.act_delete):
-            a.setEnabled(not self.spread)
+        self._update_actions()
         self._slide_queue = []
         self._slide_started_random = False
         if self.files:
@@ -2478,10 +2575,20 @@ class MainWindow(QMainWindow):
             self.index = -1
             self.go(i)
 
-    def _spread_blocked(self):
-        """True (with a notice) if a file change is asked for while two pages are shown."""
+    def _update_actions(self):
+        """Toolbar buttons that change files: off while two pages or PDF pages are shown."""
+        for a in (self.act_rotate, self.act_rotate_left):
+            a.setEnabled(not self.spread)
+        self.act_delete.setEnabled(not self.spread and not self.pdf)
+
+    def _spread_blocked(self, rotating=False):
+        """True (with a notice) if a file change is asked for while two pages are shown,
+        or a PDF page would be deleted / renamed (turning it on screen is fine)."""
         if self.spread:
             self.show_toast(tr("spread_blocked"), 2500)
+            return True
+        if self.pdf and not rotating:
+            self.show_toast(tr("pdf_blocked"), 2500)
             return True
         return False
 
@@ -2553,13 +2660,21 @@ class MainWindow(QMainWindow):
             self._entry(i), self._entry(p, full=False), self._entry(nx, full=False),
             (self._rot(p), self._rot(i), self._rot(nx)),
             0 <= p < n, 0 <= nx < n,
-            " · ".join(os.path.basename(self.files[k]) for k in self._unit(i)), reset)
+            self._unit_name(), reset)
+
+    def _unit_name(self):
+        """Name of what is shown: file name(s), or "book.pdf · page 2–3"."""
+        pages = self._unit(self.index)
+        if self.pdf:
+            shown = "–".join(str(k + 1) for k in (pages[0], pages[-1])[:len(pages)])
+            return f"{os.path.basename(self.pdf)} · {tr('pdf_page', n=shown)}"
+        return " · ".join(self._shown_name(self.files[k]) for k in pages)
 
     def _update_ui(self):
         pages = self._unit(self.index)
-        name = " · ".join(self._shown_name(self.files[k]) for k in pages)
+        name = self._unit_name()
         self.name_label.setText(name)
-        self.name_label.setToolTip("\n".join(self.files[k] for k in pages))
+        self.name_label.setToolTip(self.pdf or "\n".join(self.files[k] for k in pages))
         shown = "–".join(str(k + 1) for k in (pages[0], pages[-1])[:len(pages)])
         self.index_label.setText(f"{shown} / {len(self.files)}")
         self.setWindowTitle(f"{name} - {APP_NAME}")
@@ -2578,7 +2693,7 @@ class MainWindow(QMainWindow):
             self.view.set_overlay([])
             return
         path = self.files[self.index]           # two pages: the first one's shooting info
-        info = self._overlay_cache.get(path)
+        info = "" if self.pdf else self._overlay_cache.get(path)
         if info is None:
             ex = dict(read_exif(path, raw=True))
             iso = ex.get("i_iso")
@@ -2588,8 +2703,7 @@ class MainWindow(QMainWindow):
             if len(self._overlay_cache) > 500:
                 self._overlay_cache.clear()
             self._overlay_cache[path] = info
-        name = " · ".join(self._shown_name(self.files[k]) for k in self._unit(self.index))
-        self.view.set_overlay([name, info])
+        self.view.set_overlay([self._unit_name(), info])
 
     # ---- file info / EXIF ---------------------------------------------------
     def show_info(self):
@@ -2614,8 +2728,38 @@ class MainWindow(QMainWindow):
         self.info_dlg.raise_()
         self.info_dlg.activateWindow()
 
+    def _fill_pdf_info(self, pdf, n):
+        from PySide6.QtPdf import QPdfDocument
+        name = os.path.basename(pdf)
+        rows = [(tr("i_name"), name), (tr("i_folder"), os.path.dirname(pdf))]
+        try:
+            size = os.stat(pdf).st_size
+            rows.append((tr("i_size"), f"{_human_size(size)} ({tr('i_bytes', n=f'{size:,}')})"))
+        except OSError:
+            pass
+        doc, _ = pdf_open(pdf)
+        if doc is not None:
+            for field, key in ((QPdfDocument.MetaDataField.Title, "i_title"),
+                               (QPdfDocument.MetaDataField.Author, "i_author")):
+                v = str(doc.metaData(field) or "").strip()
+                if v:
+                    rows.append((tr(key), v))
+            rows.append((tr("i_pages"), str(doc.pageCount())))
+            rows.append((tr("i_page"), str(n + 1)))
+            pt = doc.pagePointSize(n)
+            rows.append((tr("i_page_size"), f"{pt.width() * 25.4 / 72:.0f} × {pt.height() * 25.4 / 72:.0f} mm"))
+        h = "<table cellspacing='0' cellpadding='4'>" + "".join(
+            f"<tr><td style='color:#9a9a9a;'>{html.escape(k)}</td><td>{html.escape(v)}</td></tr>"
+            for k, v in rows) + "</table>"
+        self.info_text.setHtml(h)
+        self.info_dlg.setWindowTitle(tr("info_title", name=name))
+
     def _fill_info(self):
         path = self.files[self.index]
+        page = pdf_page(path)
+        if page is not None:
+            self._fill_pdf_info(*page)
+            return
         name = os.path.basename(path)
         rows = [(tr("i_name"), name), (tr("i_folder"), os.path.dirname(path))]
         try:
@@ -2817,7 +2961,8 @@ class MainWindow(QMainWindow):
         """Open the photo's folder in File Explorer with the file selected."""
         if not self.files:
             return
-        path = os.path.normpath(self.files[self.index])
+        page = pdf_page(self.files[self.index])
+        path = os.path.normpath(page[0] if page else self.files[self.index])
         if sys.platform == "win32":
             QProcess.startDetached("explorer.exe", ["/select,", path])
         else:
@@ -2879,7 +3024,7 @@ class MainWindow(QMainWindow):
         from PySide6.QtGui import QPageLayout
         from PySide6.QtPrintSupport import QPrinter, QPrintPreviewDialog
         printer = QPrinter(QPrinter.PrinterMode.HighResolution)
-        name = os.path.basename(self.files[self.index])
+        name = self._unit_name()
         printer.setDocName(name)
         printer.setPageOrientation(QPageLayout.Orientation.Landscape
                                    if img.width() > img.height()
@@ -2900,7 +3045,7 @@ class MainWindow(QMainWindow):
         """Turn the photo on screen (90 right, -90 left), and the file too when
         "save to the file right away" is on. (No-argument slots above: Qt actions
         pass `checked` to their slot.)"""
-        if not self.files or self._spread_blocked():
+        if not self.files or self._spread_blocked(rotating=True):
             return
         path = self.files[self.index]
         self.rotations[path] = (self.rotations.get(path, 0) + degrees) % 360
@@ -2912,7 +3057,7 @@ class MainWindow(QMainWindow):
         """Write the view rotation into the file (menu: Save rotation to file).
         auto: right after rotating (Settings option); an unsupported format then
         just stays rotated on screen, with a short notice instead of a question box."""
-        if not self.files or self._spread_blocked():
+        if not self.files or self._spread_blocked(rotating=True):
             return
         path = self.files[self.index]
         rot = self._rot(self.index)
