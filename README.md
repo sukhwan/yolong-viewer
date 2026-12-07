@@ -22,15 +22,15 @@ The program starts in the language you chose in the installer (Korean or English
 | Action | Touch | Mouse / keyboard |
 |---|---|---|
 | Next / previous photo (only a swipe or drag slides; keys, arrow buttons and the wheel switch at once) | Swipe left or right (over 20% of the width, or a quick flick) | Drag left/right, ← →, PgUp/PgDn, Space/Backspace, arrow buttons |
-| Next / previous photo with a tap (on by default; not while zoomed in; turn off with **Settings > Tap the left / right side for the previous / next photo**) | Tap the right third of the photo (next) or the left third (previous) | Click the right or left third |
+| Next / previous photo with a tap (not while zoomed in; choose in **Settings > Tap to turn**: Off, Left / right side (default), or Tap the photo) | Left / right side: tap the right third of the screen (next) or the left third (previous). Tap the photo: a tap anywhere on the photo shows the next one (double tap doesn't zoom on the photo then) | Click the same places |
 | Zoom in / out | Pinch with two fingers | Mouse wheel (or Ctrl+wheel, see below), touchpad pinch, + / - |
 | Mouse wheel changes the photo instead of zooming | | Right click > Settings > Mouse wheel > Previous / next photo |
 | Move around a zoomed photo | Drag with one finger | Drag |
-| Zoom ↔ fit to window | Double tap (in the middle third while tapping to turn is on) | Double click (likewise), 0 (fit) |
+| Zoom ↔ fit to window | Double tap (with Tap to turn: in the middle third, or beside the photo) | Double click (likewise), 0 (fit) |
 | Small photos: actual size or enlarged to fit the window | Menu > Settings > Small photos | Right click > Settings > Small photos |
 | Rotate 90° right / left (on screen only; turn on **Settings > Save to the file right away when rotating** to also save it to the file) | ⟲ Left / ⟳ Right, Menu > Rotate 90° left / right | R (right), L or Shift+R (left) |
 | Save the rotation to the file (JPEG: lossless, only the EXIF orientation changes; PNG / BMP: rewritten) | Menu > Save rotation to file | Right click > Save rotation to file |
-| Full screen | ⛶ Full screen; in full screen a single tap (in the middle third while tapping to turn is on) shows/hides the toolbar | F11 / F, Esc to leave |
+| Full screen | ⛶ Full screen; in full screen a single tap (with Tap to turn: in the middle third, or beside the photo) shows/hides the toolbar | F11 / F, Esc to leave |
 | Thumbnail strip | ▦ Thumbnails; scroll the strip with your finger | T |
 | Background: dark gray, black, gray, white, or a checkerboard under transparent images | Menu > Settings > Background | Right click > Settings > Background |
 | First / last photo | | Home / End |

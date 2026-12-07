@@ -274,8 +274,11 @@ TEXT = {
                        "Not available with two pages side by side (Settings > Two pages side by side > Off)"),
     "m_language": ("언어 (Language)", "Language (언어)"),
     "m_wrap": ("맨 처음/마지막으로 이어서 넘기기", "Wrap around (last → first)"),
-    "m_tap_nav": ("화면 왼쪽/오른쪽을 눌러 이전/다음 사진 보기",
-                  "Tap the left / right side for the previous / next photo"),
+    "m_tap_nav": ("탭해서 넘기기", "Tap to turn"),
+    "m_tap_off": ("끄기", "Off"),
+    "m_tap_sides": ("화면 왼쪽/오른쪽을 눌러 이전/다음 사진", "Left / right side: previous / next photo"),
+    "m_tap_image": ("사진을 누르면 다음 사진 (두 번 눌러 확대는 안 됨)",
+                    "Tap the photo: next photo (no double tap zoom on it)"),
     "m_subfolders": ("하위 폴더의 사진도 함께 보기", "Include photos in subfolders"),
     "scanning": ("하위 폴더에서 사진을 찾는 중... {n}장", "Looking for photos in subfolders... {n} found"),
     "scan_stopped": ("찾기를 멈췄습니다: 찾은 {n}장만 열었습니다", "Search stopped: opened the {n} photos found so far"),
@@ -1222,7 +1225,7 @@ class ImageView(QWidget):
         self._hist = []
         self._btn_touch = None
 
-        self.tap_nav = False          # tap the left / right third to turn (Settings option)
+        self.tap_nav = "off"          # Settings > Tap to turn: "off", "sides" or "image"
         self._tap_valid = False
         self._tap_t0 = 0.0
         self._tap_pos = QPointF()
@@ -1356,6 +1359,15 @@ class ImageView(QWidget):
             return 1.0, 1.0
         w, h = e.full.width(), e.full.height()
         return (h, w) if rot % 180 else (w, h)
+
+    def _photo_rect(self):
+        """Where the photo is on screen (all of the view while loading or unreadable)."""
+        if self.cur is None or not self.cur.ok:
+            return QRectF(self.rect())
+        lw, lh = self._logical_size(self.cur, self.rot)
+        w, h = lw * self.scale, lh * self.scale
+        c = self._center()
+        return QRectF(c.x() - w / 2, c.y() - h / 2, w, h)
 
     def _fit_for(self, e, rot, size=None):
         lw, lh = self._logical_size(e, rot)
@@ -1615,11 +1627,15 @@ class ImageView(QWidget):
         self.update()
 
     def _handle_tap(self, pos):
-        if self.tap_nav and not self.is_zoomed():
-            # left / right third: previous / next at once (no wait for a double tap, so
-            # quick taps go on photo after photo); the middle keeps double tap and tap
-            w = self.width()
-            d = -1 if pos.x() < w * TAP_NAV_ZONE else 1 if pos.x() > w * (1 - TAP_NAV_ZONE) else 0
+        if self.tap_nav != "off" and not self.is_zoomed():
+            # "sides": left / right third, previous / next; "image": on the photo, next.
+            # At once, no wait for a double tap, so quick taps go on photo after photo;
+            # elsewhere double tap and tap stay as they are
+            if self.tap_nav == "sides":
+                w = self.width()
+                d = -1 if pos.x() < w * TAP_NAV_ZONE else 1 if pos.x() > w * (1 - TAP_NAV_ZONE) else 0
+            else:
+                d = 1 if self._photo_rect().contains(pos) else 0
             if d:
                 self._single_tap_timer.stop()
                 self._last_tap_t = 0.0
@@ -2115,9 +2131,6 @@ class MainWindow(QMainWindow):
         self.m_wrap.setChecked(self.settings.value("wrap", False, type=bool))
         self.m_wrap.toggled.connect(self._set_wrap)
         om.addAction(self.m_wrap)
-        self.m_tap_nav = self._check_option("m_tap_nav", "tap_nav", True,
-                                            lambda on: setattr(self.view, "tap_nav", on))
-        self.view.tap_nav = self.m_tap_nav.isChecked()
         self.m_rot_auto = self._check_option("m_rot_auto", "rot_autosave", False)
         self.m_subfolders = self._check_option("m_subfolders", "subfolders", False,
                                                self._set_subfolders)
@@ -2131,6 +2144,10 @@ class MainWindow(QMainWindow):
             "m_spread", "spread", "off",
             [("off", "m_spread_off"), ("cover", "m_spread_cover"), ("pairs", "m_spread_pairs")],
             self._set_spread)
+        self.tap_menu = self._radio_menu(
+            "m_tap_nav", "tap_mode", "sides",
+            [("off", "m_tap_off"), ("sides", "m_tap_sides"), ("image", "m_tap_image")],
+            lambda v: setattr(self.view, "tap_nav", v))
         self._build_wheel_menu()
         self.small_menu = self._radio_menu(
             "m_small", "small_photos", "actual", [("actual", "m_small_actual"), ("fit", "m_small_fit")],
