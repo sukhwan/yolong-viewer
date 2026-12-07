@@ -35,6 +35,7 @@ The program starts in the language you chose in the installer (Korean or English
 | First / last photo | | Home / End |
 | Sort by name, date modified, date taken (EXIF) or file size, ascending or descending | Menu > Settings > Sort by | Right click > Settings > Sort by |
 | Go from the last photo to the first (and back) | Turn on **Settings > Wrap around** in the menu, then swipe as usual | ← → as usual |
+| Two pages side by side, like an open book (scanned books; off by default; the first page can stay alone as the cover; rotate, rename and delete are off while two pages are shown) | Menu > Settings > Two pages side by side | Right click > Settings > Two pages side by side |
 | Show the file name and shooting info (date, camera, exposure, aperture, ISO, focal length) on the photo (off by default) | Menu > Settings > Show file name and shooting info on the photo | Right click > Settings > Show file name and shooting info on the photo |
 | Include photos in subfolders (off by default; hidden and system folders are skipped, a long search can be cancelled) | Menu > Settings > Include photos in subfolders | Right click > Settings > Include photos in subfolders |
 | Open photos in the window already open instead of a new window (off by default) | Menu > Settings > Open photos in the window already open | Right click > Settings > Open photos in the window already open |

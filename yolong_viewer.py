@@ -251,6 +251,12 @@ TEXT = {
     "m_small_actual": ("원래 크기로 보기", "Show at actual size"),
     "m_small_fit": ("화면에 맞게 확대", "Enlarge to fit the window"),
     "m_settings": ("설정", "Settings"),
+    "m_spread": ("2장씩 보기 (책)", "Two pages side by side (books)"),
+    "m_spread_off": ("끄기 - 한 장씩", "Off - one page at a time"),
+    "m_spread_cover": ("켜기 - 첫 장은 표지로 따로", "On - first page alone (cover)"),
+    "m_spread_pairs": ("켜기 - 첫 장부터 두 장씩", "On - in pairs from the first page"),
+    "spread_blocked": ("2장씩 보기에서는 할 수 없습니다 (설정 > 2장씩 보기 > 끄기)",
+                       "Not available with two pages side by side (Settings > Two pages side by side > Off)"),
     "m_language": ("언어 (Language)", "Language (언어)"),
     "m_wrap": ("맨 처음/마지막으로 이어서 넘기기", "Wrap around (last → first)"),
     "m_subfolders": ("하위 폴더의 사진도 함께 보기", "Include photos in subfolders"),
@@ -512,6 +518,43 @@ def list_photos(folder, exts, subfolders=False, limit=MAX_FILES, progress=None):
             return out, True
         stack.extend(sorted(subs, key=lambda x: natural_key(os.path.basename(x)), reverse=True))
     return out, False
+
+
+SPREAD_MAX_H = 4000        # two pages side by side: size of the joined full image
+SPREAD_MAX_W = 8000
+SPREAD_GAP_COLOR = QColor("#3a3a3a")
+
+
+def compose_pages(images, max_h, max_w=None):
+    """Book pages side by side, scaled to one height (at most max_h, and at most max_w
+    wide in all). None stands for a page that could not be read (a gray area)."""
+    ok = [im for im in images if im is not None and not im.isNull()]
+    h = min(max(im.height() for im in ok), max_h)
+
+    def widths(h):
+        return [max(1, round(im.width() * h / im.height())) if im is not None and not im.isNull()
+                else max(1, round(h * 0.7)) for im in images]
+    ws = widths(h)
+    if max_w and sum(ws) > max_w:
+        h = max(1, int(h * max_w / sum(ws)))
+        ws = widths(h)
+    alpha = any(im.hasAlphaChannel() for im in ok)
+    out = QImage(sum(ws), h, QImage.Format.Format_ARGB32_Premultiplied if alpha
+                 else QImage.Format.Format_RGB32)
+    out.fill(Qt.GlobalColor.transparent if alpha else SPREAD_GAP_COLOR)
+    p = QPainter(out)
+    p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+    x = 0
+    for im, w in zip(images, ws):
+        if im is None or im.isNull():
+            p.fillRect(x, 0, w, h, SPREAD_GAP_COLOR)
+        elif im.width() == w and im.height() == h:
+            p.drawImage(x, 0, im)
+        else:
+            p.drawImage(QRectF(x, 0, w, h), im)
+        x += w
+    p.end()
+    return out
 
 
 def same_path(a, b):
@@ -1748,6 +1791,8 @@ class MainWindow(QMainWindow):
         self.info_dlg = None
         self._server = None           # receives files opened while this window is open
         self._overlay_cache = {}      # path -> shooting info line
+        self.spread = None            # two pages side by side: None, "cover" or "pairs"
+        self._spread_cache = {}       # (paths, rotations, full) -> (page entries, joined Entry)
         self._thumb_tasks = {}        # path -> queued / running ThumbTask
         self._thumb_done = set()      # paths whose thumbnail is shown now
         self._thumb_timer = QTimer(self, singleShot=True, interval=60)
@@ -1766,7 +1811,7 @@ class MainWindow(QMainWindow):
         self.signals.thumb_loaded.connect(self._on_thumb_loaded)
 
         self.view = ImageView()
-        self.view.request_nav.connect(lambda d: self.go(self._nb(self.index + d)))
+        self.view.request_nav.connect(lambda d: self.go(self._step(self.index, d)))
         self.view.tapped.connect(self._on_tap)
         self.view.menu_requested.connect(self.show_menu)
         self.view.zoom_changed.connect(self._on_zoom)
@@ -1866,11 +1911,14 @@ class MainWindow(QMainWindow):
         self.zoom_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         tb.addWidget(self.zoom_label)
 
-        tb.addAction(self._action(tr("rotate_left"), self.rotate_left, ["L", "Shift+R"],
-                                  tip=tr("rotate_left_tip")))
-        tb.addAction(self._action(tr("rotate"), self.rotate, ["R"], tip=tr("rotate_tip")))
-        tb.addAction(self._action(tr("delete"), self.delete_photo, ["Delete"],
-                                  tip=tr("delete_tip")))
+        self.act_rotate_left = self._action(tr("rotate_left"), self.rotate_left, ["L", "Shift+R"],
+                                            tip=tr("rotate_left_tip"))
+        tb.addAction(self.act_rotate_left)
+        self.act_rotate = self._action(tr("rotate"), self.rotate, ["R"], tip=tr("rotate_tip"))
+        tb.addAction(self.act_rotate)
+        self.act_delete = self._action(tr("delete"), self.delete_photo, ["Delete"],
+                                       tip=tr("delete_tip"))
+        tb.addAction(self.act_delete)
         tb.addAction(self._action(tr("fit"), lambda: self.view.fit(True), ["0"],
                                   tip=tr("fit_tip")))
         self.act_thumbs = self._action(tr("thumbs"), self._toggle_thumbs, ["T"], checkable=True,
@@ -1944,6 +1992,10 @@ class MainWindow(QMainWindow):
                                            lambda on: on and self.start_instance_server())
         om.addSeparator()
         self._build_sort_menu()
+        self.spread_menu = self._radio_menu(
+            "m_spread", "spread", "off",
+            [("off", "m_spread_off"), ("cover", "m_spread_cover"), ("pairs", "m_spread_pairs")],
+            self._set_spread)
         self._build_wheel_menu()
         self.small_menu = self._radio_menu(
             "m_small", "small_photos", "actual", [("actual", "m_small_actual"), ("fit", "m_small_fit")],
@@ -2124,11 +2176,12 @@ class MainWindow(QMainWindow):
         self.m_explorer.setEnabled(has)
         self.m_copy.setEnabled(self._print_image() is not None)
         self.m_wallpaper.setEnabled(self._print_image() is not None)
-        self.m_delete.setEnabled(has)
-        self.m_rename.setEnabled(has)
-        self.m_rotate.setEnabled(has)
-        self.m_rotate_left.setEnabled(has)
-        self.m_save_rot.setEnabled(has and self._rot(self.index) != 0)
+        single = has and not self.spread                 # two pages shown: no file changes
+        self.m_delete.setEnabled(single)
+        self.m_rename.setEnabled(single)
+        self.m_rotate.setEnabled(single)
+        self.m_rotate_left.setEnabled(single)
+        self.m_save_rot.setEnabled(single and self._rot(self.index) != 0)
         self.menu.popup(gpos)
 
     # ---- opening --------------------------------------------------------
@@ -2319,13 +2372,15 @@ class MainWindow(QMainWindow):
         if not self.files:
             return
         i = max(0, min(len(self.files) - 1, i))
+        i = self._unit(i)[0]          # two pages: the first page of its pair
         self.index = i
-        wanted = [i, self._nb(i + 1), self._nb(i - 1)]
-        wanted_paths = {self.files[k] for k in wanted if 0 <= k < len(self.files)}
+        wanted = [(2, k) for k in self._unit(i)] + [
+            (1, k) for d in (1, -1) for k in self._unit_at(self._step(i, d))]
+        wanted_paths = {self.files[k] for _, k in wanted if 0 <= k < len(self.files)}
         for path, task in list(self.pending.items()):      # drop stale queued loads
             if path not in wanted_paths and self.pool.tryTake(task):
                 del self.pending[path]
-        for prio, k in zip((2, 1, 1), wanted):
+        for prio, k in wanted:
             self._request(k, prio)
         self._trim_cache()
         self._push_view(reset=True)
@@ -2334,22 +2389,101 @@ class MainWindow(QMainWindow):
             self.slide_timer.start(self.slide_seconds * 1000)
 
     def _wraps(self):
-        return self.m_wrap.isChecked() and len(self.files) > 1
+        return self.m_wrap.isChecked() and self._unit_count() > 1
 
-    def _nb(self, i):
-        """Index i with wrap-around applied (last + 1 -> first) when it is turned on."""
-        return i % len(self.files) if self._wraps() else i
+    # A "unit" is what is shown at once: one photo, or two pages side by side.
+    def _unit(self, i):
+        """Indexes of the photos shown together with photo i: [i], or its page pair."""
+        n = len(self.files)
+        if not self.spread or not 0 <= i < n:
+            return [i]
+        if self.spread == "cover":
+            if i == 0:
+                return [0]
+            a = 1 + (i - 1) // 2 * 2
+        else:
+            a = i // 2 * 2
+        return [a, a + 1] if a + 1 < n else [a]
+
+    def _unit_at(self, i):
+        return self._unit(i) if 0 <= i < len(self.files) else []
+
+    def _unit_count(self):
+        n = len(self.files)
+        if not self.spread:
+            return n
+        return 1 + n // 2 if self.spread == "cover" else (n + 1) // 2
+
+    def _unit_starts(self):
+        n = len(self.files)
+        if not self.spread:
+            return range(n)
+        return [0] + list(range(1, n, 2)) if self.spread == "cover" else range(0, n, 2)
+
+    def _step(self, i, d, wrap=None):
+        """Index of the photo (two pages: first page) d units from i, wrap-around applied
+        when it is on; outside 0..n-1 when there is none."""
+        n = len(self.files)
+        if wrap is None:
+            wrap = self._wraps()
+        if not self.spread:
+            return (i + d) % n if wrap else i + d
+        k = self._unit(i)[0]
+        for _ in range(abs(d)):
+            if d > 0:
+                k += len(self._unit(k))
+                if k >= n:
+                    if not wrap:
+                        return n
+                    k = 0
+            else:
+                if k == 0:
+                    if not wrap:
+                        return -1
+                    k = n - 1
+                else:
+                    k -= 1
+                k = self._unit(k)[0]
+        return k
 
     def _dist(self, i):
-        d = abs(i - self.index)
-        return min(d, len(self.files) - d) if self._wraps() else d
+        """How many units photo i is from the one shown (3 = far)."""
+        if not self.spread:
+            d = abs(i - self.index)
+            return min(d, len(self.files) - d) if self._wraps() else d
+        for d in range(3):
+            for s in ((d, -d) if d else (0,)):
+                if i in self._unit_at(self._step(self.index, s)):
+                    return d
+        return 3
 
     def _set_wrap(self, on):
         self.settings.setValue("wrap", on)
         if 0 <= self.index < len(self.files):
-            for k in (self._nb(self.index + 1), self._nb(self.index - 1)):
-                self._request(k, 1)
+            for d in (1, -1):
+                for k in self._unit_at(self._step(self.index, d)):
+                    self._request(k, 1)
             self._push_view(reset=False)
+
+    def _set_spread(self, value):
+        """Settings > Two pages side by side: off / cover page alone / in pairs."""
+        self.spread = None if value == "off" else value
+        self._spread_cache.clear()
+        for a in (self.act_rotate, self.act_rotate_left, self.act_delete):
+            a.setEnabled(not self.spread)
+        self._slide_queue = []
+        self._slide_started_random = False
+        if self.files:
+            i = self.index
+            self.index = -1
+            self.go(i)
+
+    def _spread_blocked(self):
+        """True (with a notice) if a file change is asked for while two pages are shown."""
+        if self.spread:
+            self.show_toast(tr("spread_blocked"), 2500)
+            return True
+        return False
 
     def _request(self, i, prio):
         if not 0 <= i < len(self.files):
@@ -2362,37 +2496,72 @@ class MainWindow(QMainWindow):
         self.pool.start(task, prio)
 
     def _trim_cache(self):
-        keep = {self.files[self._nb(k)] for k in range(self.index - 2, self.index + 3)
-                if 0 <= self._nb(k) < len(self.files)}
+        keep = {self.files[k] for d in range(-2, 3) for k in self._unit_at(self._step(self.index, d))}
         for path in list(self.cache):
             if path not in keep:
                 del self.cache[path]
+        current = tuple(self.files[k] for k in self._unit(self.index))
+        for key in list(self._spread_cache):      # joined pages: full size only for the shown pair
+            paths, _, full = key
+            if not all(f in keep for f in paths) or (full and paths != current):
+                del self._spread_cache[key]
 
-    def _entry(self, i):
-        i = self._nb(i)
-        if 0 <= i < len(self.files):
+    def _entry(self, i, full=True):
+        """What is shown for photo i (two pages: both joined), or None while loading.
+        full=False: a screen sized one is enough (the photos next to the shown one)."""
+        if not 0 <= i < len(self.files):
+            return None
+        if not self.spread:
             return self.cache.get(self.files[i])
-        return None
+        pages = self._unit(i)
+        entries = tuple(self.cache.get(self.files[k]) for k in pages)
+        if any(e is None for e in entries):
+            return None
+        rots = tuple(self.rotations.get(self.files[k], 0) for k in pages)
+        if len(entries) == 1 and not rots[0]:
+            return entries[0]
+        key = (tuple(self.files[k] for k in pages), rots, full)
+        hit = self._spread_cache.get(key)
+        if hit is not None and all(a is b for a, b in zip(hit[0], entries)):
+            return hit[1]
+        if not any(e.ok for e in entries):
+            joined = entries[0]                   # none readable: "can't open"
+        else:
+            def images(attr):
+                out = []
+                for e, r in zip(entries, rots):
+                    im = getattr(e, attr) if e.ok else None
+                    out.append(im.transformed(QTransform().rotate(r)) if im is not None and r else im)
+                return out
+            preview = compose_pages(images("preview"), self.preview_px, 2 * self.preview_px)
+            big = compose_pages(images("full"), SPREAD_MAX_H, SPREAD_MAX_W) if full else preview
+            joined = Entry(big, preview)
+        self._spread_cache[key] = (entries, joined)
+        return joined
 
     def _rot(self, i):
-        i = self._nb(i)
-        if 0 <= i < len(self.files):
-            return self.rotations.get(self.files[i], 0)
-        return 0
+        """View rotation of photo i (two pages: already turned in the joined image)."""
+        if self.spread or not 0 <= i < len(self.files):
+            return 0
+        return self.rotations.get(self.files[i], 0)
 
     def _push_view(self, reset):
         i = self.index
+        n = len(self.files)
+        p, nx = self._step(i, -1), self._step(i, +1)
         self.view.set_images(
-            self._entry(i), self._entry(i - 1), self._entry(i + 1),
-            (self._rot(i - 1), self._rot(i), self._rot(i + 1)),
-            i > 0 or self._wraps(), i < len(self.files) - 1 or self._wraps(),
-            os.path.basename(self.files[i]), reset)
+            self._entry(i), self._entry(p, full=False), self._entry(nx, full=False),
+            (self._rot(p), self._rot(i), self._rot(nx)),
+            0 <= p < n, 0 <= nx < n,
+            " · ".join(os.path.basename(self.files[k]) for k in self._unit(i)), reset)
 
     def _update_ui(self):
-        name = self._shown_name(self.files[self.index])
+        pages = self._unit(self.index)
+        name = " · ".join(self._shown_name(self.files[k]) for k in pages)
         self.name_label.setText(name)
-        self.name_label.setToolTip(self.files[self.index])
-        self.index_label.setText(f"{self.index + 1} / {len(self.files)}")
+        self.name_label.setToolTip("\n".join(self.files[k] for k in pages))
+        shown = "–".join(str(k + 1) for k in (pages[0], pages[-1])[:len(pages)])
+        self.index_label.setText(f"{shown} / {len(self.files)}")
         self.setWindowTitle(f"{name} - {APP_NAME}")
         self.thumbs.setCurrentRow(self.index)
         item = self.thumbs.item(self.index)
@@ -2408,7 +2577,7 @@ class MainWindow(QMainWindow):
         if not self.m_overlay.isChecked() or not 0 <= self.index < len(self.files):
             self.view.set_overlay([])
             return
-        path = self.files[self.index]
+        path = self.files[self.index]           # two pages: the first one's shooting info
         info = self._overlay_cache.get(path)
         if info is None:
             ex = dict(read_exif(path, raw=True))
@@ -2419,7 +2588,8 @@ class MainWindow(QMainWindow):
             if len(self._overlay_cache) > 500:
                 self._overlay_cache.clear()
             self._overlay_cache[path] = info
-        self.view.set_overlay([self._shown_name(path), info])
+        name = " · ".join(self._shown_name(self.files[k]) for k in self._unit(self.index))
+        self.view.set_overlay([name, info])
 
     # ---- file info / EXIF ---------------------------------------------------
     def show_info(self):
@@ -2485,7 +2655,7 @@ class MainWindow(QMainWindow):
     # ---- rename -------------------------------------------------------------
     def rename_photo(self):
         """Rename the current file (F2). The name part is selected, the extension kept."""
-        if not self.files:
+        if not self.files or self._spread_blocked():
             return
         i = self.index
         old = self.files[i]
@@ -2547,7 +2717,7 @@ class MainWindow(QMainWindow):
     # ---- delete -------------------------------------------------------------
     def delete_photo(self):
         """Move the current photo to the Recycle Bin (asking first unless turned off)."""
-        if not self.files:
+        if not self.files or self._spread_blocked():
             return
         path = self.files[self.index]
         name = os.path.basename(path)
@@ -2730,7 +2900,7 @@ class MainWindow(QMainWindow):
         """Turn the photo on screen (90 right, -90 left), and the file too when
         "save to the file right away" is on. (No-argument slots above: Qt actions
         pass `checked` to their slot.)"""
-        if not self.files:
+        if not self.files or self._spread_blocked():
             return
         path = self.files[self.index]
         self.rotations[path] = (self.rotations.get(path, 0) + degrees) % 360
@@ -2742,7 +2912,7 @@ class MainWindow(QMainWindow):
         """Write the view rotation into the file (menu: Save rotation to file).
         auto: right after rotating (Settings option); an unsupported format then
         just stays rotated on screen, with a short notice instead of a question box."""
-        if not self.files:
+        if not self.files or self._spread_blocked():
             return
         path = self.files[self.index]
         rot = self._rot(self.index)
@@ -2889,11 +3059,12 @@ class MainWindow(QMainWindow):
     def _slide_target(self):
         """Index of the next photo, or None when the show is over."""
         n = len(self.files)
-        if n < 2:
+        if self._unit_count() < 2:
             return None
         if not self.slide_random:
-            if self.index + 1 < n:
-                return self.index + 1
+            k = self._step(self.index, +1, wrap=False)
+            if k < n:
+                return k
             return 0 if self.m_repeat.isChecked() else None
         current = self.files[self.index] if 0 <= self.index < n else None
         self._slide_queue = [f for f in self._slide_queue if f in self.pos]   # deleted files
@@ -2901,7 +3072,8 @@ class MainWindow(QMainWindow):
             if self._slide_started_random and not self.m_repeat.isChecked():
                 return None
             self._slide_started_random = True
-            self._slide_queue = [f for f in self.files if f != current]
+            self._slide_queue = [self.files[k] for k in self._unit_starts()
+                                 if self.files[k] != current]
             random.shuffle(self._slide_queue)
         return self.pos[self._slide_queue.pop()]
 
@@ -2916,7 +3088,7 @@ class MainWindow(QMainWindow):
         if i is None:
             self.stop_slideshow()
             return
-        if (self.slide_transition == "slide" and i == self._nb(self.index + 1)
+        if (self.slide_transition == "slide" and i == self._step(self.index, +1)
                 and not self.view.is_zoomed()):
             self.view.animate_nav(+1)
         else:
@@ -3063,6 +3235,7 @@ QToolBar { background:#232323; border:none; border-bottom:1px solid #333; paddin
 QToolBar QToolButton { color:#dddddd; padding:6px 12px; min-height:30px; border-radius:6px; font-size:14px; }
 QToolBar QToolButton:hover { background:#333333; }
 QToolBar QToolButton:checked { background:#3a3a3a; }
+QToolBar QToolButton:disabled { color:#666666; }
 QToolBar QLabel { font-size:14px; }
 QListWidget { background:#232323; border:none; border-top:1px solid #333; }
 QListWidget::item { border:2px solid transparent; border-radius:4px; }
