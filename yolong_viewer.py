@@ -250,6 +250,7 @@ TEXT = {
     "scanning": ("하위 폴더에서 사진을 찾는 중... {n}장", "Looking for photos in subfolders... {n} found"),
     "scan_stopped": ("찾기를 멈췄습니다: 찾은 {n}장만 열었습니다", "Search stopped: opened the {n} photos found so far"),
     "too_many": ("사진이 너무 많아 처음 {n}장만 열었습니다", "Too many photos: only the first {n} were opened"),
+    "m_overlay": ("사진 위에 파일 이름과 촬영 정보 표시", "Show file name and shooting info on the photo"),
     "m_single": ("열려 있는 창에서 사진 열기 (새 창 띄우지 않기)", "Open photos in the window already open"),
     "info_title": ("파일 정보 - {name}", "File info - {name}"),
     "close": ("닫기", "Close"),
@@ -908,8 +909,9 @@ ORIENT_NAMES = {1: ("기본", "Normal"), 2: ("좌우 반전", "Mirrored"), 3: ("
                 8: ("반시계 방향 90°", "90° counter-clockwise")}
 
 
-def read_exif(path):
-    """EXIF fields as [(label, text)] (empty if none or Pillow is missing)."""
+def read_exif(path, raw=False):
+    """EXIF fields as [(label, text)] (empty if none or Pillow is missing).
+    raw: the TEXT key ("i_taken", ...) instead of the translated label."""
     if not ensure_pil():
         return []
     from PIL import ExifTags, Image
@@ -924,7 +926,7 @@ def read_exif(path):
 
     def add(key, value):
         if value not in (None, ""):
-            out.append((tr(key), value))
+            out.append((key if raw else tr(key), value))
 
     taken = _exif_text(ifd.get(0x9003) or exif.get(0x0132) or "")
     if re.match(r"\d{4}:\d\d:\d\d ", taken):
@@ -1044,6 +1046,8 @@ class ImageView(QWidget):
         self.checker = False
         self._checker_brush = None
         self.enlarge_small = False  # fit small photos to the window instead of 100%
+        self.overlay = []           # text lines drawn at the bottom left (file name, EXIF)
+        self._no_overlay = False
         self._fade_pix = None       # previous picture fading out (slideshow)
         self._fade_alpha = 0.0
         self._fade_anim = None
@@ -1143,6 +1147,36 @@ class ImageView(QWidget):
     def set_message(self, text):
         self.message = text
         self.update()
+
+    def set_overlay(self, lines):
+        lines = [t for t in lines if t]
+        if lines != self.overlay:
+            self.overlay = lines
+            self.update()
+
+    def _draw_overlay(self, p):
+        p.save()
+        p.setOpacity(1.0)
+        f = QFont(self.font())
+        f.setPixelSize(14)
+        p.setFont(f)
+        fm = p.fontMetrics()
+        pad, margin, lh = 8, 12, fm.height()
+        room = max(40, self.width() - 2 * margin - 2 * pad)
+        lines = [fm.elidedText(t, Qt.TextElideMode.ElideMiddle, room) for t in self.overlay]
+        tw = max(fm.horizontalAdvance(t) for t in lines)
+        box = QRectF(margin, self.height() - margin - 2 * pad - lh * len(lines),
+                     tw + 2 * pad, lh * len(lines) + 2 * pad)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(0, 0, 0, 150))
+        p.drawRoundedRect(box, 6, 6)
+        p.setPen(QColor("#f2f2f2"))
+        for k, t in enumerate(lines):
+            p.drawText(QRectF(box.x() + pad, box.y() + pad + k * lh, tw + 2, lh),
+                       Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, t)
+            p.setPen(QColor("#c8c8c8"))          # shooting info a little dimmer than the name
+        p.restore()
 
     # ---- geometry helpers ----------------------------------------------
     @staticmethod
@@ -1582,7 +1616,11 @@ class ImageView(QWidget):
         dpr = self.devicePixelRatioF()
         pix = QPixmap(self.size() * dpr)
         pix.setDevicePixelRatio(dpr)
-        self.render(pix, QPoint(), QRegion(), QWidget.RenderFlag.DrawWindowBackground)   # no buttons
+        self._no_overlay = True       # the info box stays put, only the photo fades
+        try:
+            self.render(pix, QPoint(), QRegion(), QWidget.RenderFlag.DrawWindowBackground)   # no buttons
+        finally:
+            self._no_overlay = False
         self._fade_pix = pix
         if self._fade_anim is not None:
             self._fade_anim.stop()
@@ -1653,6 +1691,8 @@ class ImageView(QWidget):
         if self._fade_pix is not None:
             p.setOpacity(self._fade_alpha)
             p.drawPixmap(0, 0, self._fade_pix)
+        if self.overlay and not self._no_overlay:
+            self._draw_overlay(p)
 
 
 # --------------------------------------------------------------------------
@@ -1689,6 +1729,7 @@ class MainWindow(QMainWindow):
         self._slide_fs = False        # the slideshow switched to full screen
         self.info_dlg = None
         self._server = None           # receives files opened while this window is open
+        self._overlay_cache = {}      # path -> shooting info line
         self._thumb_tasks = {}        # path -> queued / running ThumbTask
         self._thumb_done = set()      # paths whose thumbnail is shown now
         self._thumb_timer = QTimer(self, singleShot=True, interval=60)
@@ -1874,6 +1915,8 @@ class MainWindow(QMainWindow):
         om.addAction(self.m_wrap)
         self.m_subfolders = self._check_option("m_subfolders", "subfolders", False,
                                                self._set_subfolders)
+        self.m_overlay = self._check_option("m_overlay", "overlay", False,
+                                            lambda on: self._update_overlay())
         self.m_single = self._check_option("m_single", "single_window", False,
                                            lambda on: on and self.start_instance_server())
         om.addSeparator()
@@ -2038,6 +2081,8 @@ class MainWindow(QMainWindow):
         for key in ("drop_hint", "no_photos"):        # message shown in the empty view
             if self.view.message == TEXT[key][0 if old == "ko" else 1]:
                 self.view.set_message(tr(key))
+        self._overlay_cache.clear()
+        self._update_overlay()
         if self.info_dlg is not None:                 # rebuilt in the new language
             was_open = self.info_dlg.isVisible()
             self.info_dlg.close()
@@ -2330,7 +2375,26 @@ class MainWindow(QMainWindow):
             self.thumbs.scrollToItem(item, QListWidget.ScrollHint.PositionAtCenter)
         if self.info_dlg is not None and self.info_dlg.isVisible():
             self._fill_info()          # the info window follows the photo
+        self._update_overlay()
         self._thumb_timer.start()
+
+    def _update_overlay(self):
+        """File name and shooting info over the photo (Settings option)."""
+        if not self.m_overlay.isChecked() or not 0 <= self.index < len(self.files):
+            self.view.set_overlay([])
+            return
+        path = self.files[self.index]
+        info = self._overlay_cache.get(path)
+        if info is None:
+            ex = dict(read_exif(path, raw=True))
+            iso = ex.get("i_iso")
+            parts = (ex.get("i_taken"), ex.get("i_camera"), ex.get("i_exposure"), ex.get("i_fnumber"),
+                     f"ISO {iso}" if iso else None, ex.get("i_focal", "").split(" (")[0])
+            info = "  ·  ".join(x for x in parts if x)
+            if len(self._overlay_cache) > 500:
+                self._overlay_cache.clear()
+            self._overlay_cache[path] = info
+        self.view.set_overlay([self._shown_name(path), info])
 
     # ---- file info / EXIF ---------------------------------------------------
     def show_info(self):
