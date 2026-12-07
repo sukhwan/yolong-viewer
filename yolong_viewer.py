@@ -2234,7 +2234,9 @@ class MainWindow(QMainWindow):
         if not ok or os.path.exists(path):
             QMessageBox.warning(self, APP_NAME, tr("delete_failed", name=name))
             return
-        self._remove_file(self.index)
+        i = self.pos.get(path)                # by path: the shown photo may have changed meanwhile
+        if i is not None:
+            self._remove_file(i)
 
     def _remove_file(self, i):
         path = self.files.pop(i)
@@ -2528,6 +2530,9 @@ class MainWindow(QMainWindow):
 
     def _slide_next(self):
         if not self._slide_on:
+            return
+        if QApplication.activeModalWidget() is not None or self.menu.isVisible():
+            self.slide_timer.start(self.slide_seconds * 1000)   # a question / menu is open: wait
             return
         i = self._slide_target()
         if i is None:
