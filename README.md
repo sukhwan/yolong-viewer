@@ -29,6 +29,7 @@ The program starts in the language you chose in the installer (Korean or English
 | Rotate (view only, the file is not changed) | ⟳ Rotate | R |
 | Full screen | ⛶ Full screen; in full screen a single tap shows/hides the toolbar | F11 / F, Esc to leave |
 | Thumbnail strip | ▦ Thumbnails; scroll the strip with your finger | T |
+| Background: dark gray, black, gray, white, or a checkerboard under transparent images | Menu > Background | Right click > Background |
 | First / last photo | | Home / End |
 | Sort by name, date modified, date taken (EXIF) or file size, ascending or descending | Menu > Sort by | Right click > Sort by |
 | Go from the last photo to the first (and back) | Turn on **Wrap around** in the menu, then swipe as usual | ← → as usual |

@@ -28,7 +28,7 @@ from PySide6.QtCore import (
     QPoint, QProcess, QSize, QStandardPaths, QSizeF, Qt, QThreadPool, QTimer, QVariantAnimation, Signal,
 )
 from PySide6.QtGui import (
-    QAction, QActionGroup, QColor, QEventPoint, QFont, QGuiApplication, QIcon, QImage,
+    QAction, QActionGroup, QBrush, QColor, QEventPoint, QFont, QGuiApplication, QIcon, QImage,
     QImageReader, QInputDevice, QKeySequence, QPainter, QPalette, QPixmap,
     QTransform,
 )
@@ -92,6 +92,8 @@ def set_title_bar_color(widget, bg, fg):
         pass
 
 BG_COLOR = QColor("#1b1b1b")
+BACKGROUNDS = {"dark": "#1b1b1b", "black": "#000000", "gray": "#808080", "white": "#ffffff",
+               "checker": "#1b1b1b"}     # checker: drawn under transparent photos only
 GAP = 24                 # px between neighbouring photos while swiping
 SWIPE_RATIO = 0.20       # drag farther than 20% of the width -> change photo
 FLICK_SPEED = 0.45       # px/ms, a fast flick also changes photo
@@ -188,6 +190,12 @@ TEXT = {
     "m_sort_size": ("파일 크기", "File size"),
     "m_sort_asc": ("오름차순", "Ascending"),
     "m_sort_desc": ("내림차순", "Descending"),
+    "m_bg": ("배경색", "Background"),
+    "m_bg_dark": ("어두운 회색", "Dark gray"),
+    "m_bg_black": ("검정", "Black"),
+    "m_bg_gray": ("회색", "Gray"),
+    "m_bg_white": ("흰색", "White"),
+    "m_bg_checker": ("체크무늬 (투명한 부분 표시)", "Checkerboard (shows transparency)"),
     "m_language": ("언어 (Language)", "Language (언어)"),
     "m_wrap": ("맨 처음/마지막으로 이어서 넘기기", "Wrap around (last → first)"),
     "info_title": ("파일 정보 - {name}", "File info - {name}"),
@@ -801,6 +809,9 @@ class ImageView(QWidget):
 
         self.mode = None            # None | 'swipe' | 'pan' | 'pinch' | 'idle'
         self.wheel_nav = False      # wheel changes the photo instead of zooming
+        self.bg = QColor(BG_COLOR)
+        self.checker = False
+        self._checker_brush = None
         self._wheel_acc = 0
         self._touching = False
         self._mouse_down = False
@@ -1317,6 +1328,8 @@ class ImageView(QWidget):
         if rot:
             p.rotate(rot)
         target = QRectF(-iw * s / 2, -ih * s / 2, iw * s, ih * s)
+        if self.checker and e.full.hasAlphaChannel():
+            p.fillRect(target, self._checker())
         if use_full:
             p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, smooth_full)
             p.drawImage(target, e.full)
@@ -1326,9 +1339,25 @@ class ImageView(QWidget):
             p.drawPixmap(target, pix, QRectF(pix.rect()))
         p.restore()
 
+    def set_background(self, name):
+        self.bg = QColor(BACKGROUNDS.get(name, BACKGROUNDS["dark"]))
+        self.checker = name == "checker"
+        self.update()
+
+    def _checker(self):
+        if self._checker_brush is None:
+            pm = QPixmap(16, 16)
+            pm.fill(QColor("#ffffff"))
+            q = QPainter(pm)
+            q.fillRect(0, 0, 8, 8, QColor("#cccccc"))
+            q.fillRect(8, 8, 8, 8, QColor("#cccccc"))
+            q.end()
+            self._checker_brush = QBrush(pm)
+        return self._checker_brush
+
     def paintEvent(self, ev):
         p = QPainter(self)
-        p.fillRect(self.rect(), BG_COLOR)
+        p.fillRect(self.rect(), self.bg)
         w, h = self.width(), self.height()
         busy = self.mode is not None or self._anim is not None
 
@@ -1559,6 +1588,9 @@ class MainWindow(QMainWindow):
         self.menu.addAction(self.m_wrap)
         self._build_wheel_menu()
         self._build_sort_menu()
+        self.bg_menu = self._radio_menu(
+            "m_bg", "background", "dark",
+            [(k, "m_bg_" + k) for k in BACKGROUNDS], self.view.set_background)
         self._build_lang_menu()
         self.menu.addSeparator()
         self.m_about = self._menu_action(tr("m_about"), self.show_about, "F1")
