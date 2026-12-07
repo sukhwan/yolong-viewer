@@ -383,6 +383,14 @@ def exif_date(path):
     return None
 
 
+def format_time(ts, fmt="%Y-%m-%d %H:%M:%S"):
+    """Local time text, or '' for dates Windows can't show (e.g. before 1970)."""
+    try:
+        return datetime.datetime.fromtimestamp(ts).strftime(fmt)
+    except (OSError, OverflowError, ValueError):
+        return ""
+
+
 SORT_KEYS = ("name", "mtime", "taken", "size")
 
 
@@ -403,7 +411,7 @@ def sort_files(files, by="name", desc=False):
             return (st.st_size if st else 0, name)
         mtime = st.st_mtime if st else 0
         if by == "taken":
-            d = exif_date(f) or datetime.datetime.fromtimestamp(mtime).strftime("%Y:%m:%d %H:%M:%S")
+            d = exif_date(f) or format_time(mtime, "%Y:%m:%d %H:%M:%S")
             return (d, name)
         return (mtime, name)
     return sorted(files, key=key, reverse=desc)
@@ -2194,9 +2202,9 @@ class MainWindow(QMainWindow):
             rows.append((tr("i_frames"), str(len(e.frames))))
         rows.append((tr("i_format"), os.path.splitext(name)[1].lstrip(".").upper()))
         if st is not None:
-            fmt = lambda t: datetime.datetime.fromtimestamp(t).strftime("%Y-%m-%d %H:%M:%S")
-            rows.append((tr("i_modified"), fmt(st.st_mtime)))
-            rows.append((tr("i_created"), fmt(st.st_ctime)))
+            for key, ts in (("i_modified", st.st_mtime), ("i_created", st.st_ctime)):
+                if format_time(ts):
+                    rows.append((tr(key), format_time(ts)))
         exif = read_exif(path)
 
         def table(items):
