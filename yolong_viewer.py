@@ -31,7 +31,7 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import (
     QAction, QActionGroup, QBrush, QColor, QEventPoint, QFont, QGuiApplication, QIcon, QImage,
-    QImageReader, QInputDevice, QKeySequence, QPainter, QPalette, QPixmap, QRegion,
+    QImageReader, QInputDevice, QKeySequence, QPainter, QPalette, QPen, QPixmap, QRegion,
     QTransform,
 )
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
@@ -138,7 +138,9 @@ TAP_TIME = 0.35          # s a tap may last
 DOUBLE_TAP_TIME = 0.30   # s between two taps
 DOUBLE_TAP_DIST = 40     # px between two taps
 TAP_NAV_ZONE = 1 / 3     # tap in the left / right third: previous / next photo (option)
-LONG_PRESS_TIME = 0.6    # s a finger must rest to open the menu
+LONG_PRESS_TIME = 0.6    # s a finger must rest to open the menu (it opens when lifted)
+MENU_AFTER_HOLD_MS = 150 # menu opens this long after the finger is lifted
+HOLD_CLICK_GUARD = 1.0   # s after lifting: right clicks are Windows' long press emulation
 SLIDE_SECONDS = (1, 2, 3, 4, 5, 10, 15, 20, 30, 60)
 THUMB_SIZE = QSize(96, 72)
 THUMB_AHEAD = 40         # thumbnails loaded beyond each side of the visible strip
@@ -1226,6 +1228,8 @@ class ImageView(QWidget):
         self._btn_touch = None
 
         self.tap_nav = "off"          # Settings > Tap to turn: "off", "sides" or "image"
+        self._hold_pos = None         # long press: where the "lift for the menu" ring is
+        self.hold_ended_t = 0.0       # when the last long press was lifted
         self._tap_valid = False
         self._tap_t0 = 0.0
         self._tap_pos = QPointF()
@@ -1591,6 +1595,9 @@ class ImageView(QWidget):
 
     def _begin_pinch(self, a, b):
         self._long_press_timer.stop()
+        if self._hold_pos is not None:   # a second finger after a long press: no menu
+            self._hold_pos = None
+            self.update()
         self.swipe_dx = 0.0
         self.mode = "pinch"
         self._tap_valid = False
@@ -1653,17 +1660,30 @@ class ImageView(QWidget):
             self._single_tap_timer.start()
 
     def _on_long_press(self):
-        # finger rested in place: open the menu instead of a tap / swipe
+        # finger rested in place: a ring shows, and lifting the finger opens the menu.
+        # (Opened while the finger was still down, the menu was closed by the right
+        # click Windows makes when a long press ends.)
         if not self._touching or not self._tap_valid:
             return
         self._tap_valid = False
         self.mode = "idle"
         self.swipe_dx = 0.0
+        self._hold_pos = QPointF(self._tap_pos)
         self.update()
-        self.menu_requested.emit(self.mapToGlobal(self._tap_pos.toPoint()))
+
+    def _end_hold(self, cancelled):
+        """Finger lifted after a long press: open the menu (a moment later, after the
+        right click Windows sends for it has gone by)."""
+        pos, self._hold_pos = self._hold_pos, None
+        self.update()
+        self.hold_ended_t = time.perf_counter()
+        if not cancelled:
+            gpos = self.mapToGlobal(pos.toPoint())
+            QTimer.singleShot(MENU_AFTER_HOLD_MS, lambda: self.menu_requested.emit(gpos))
 
     def contextMenuEvent(self, e):
-        if e.reason() == e.Reason.Mouse and self._touching:
+        if e.reason() == e.Reason.Mouse and (
+                self._touching or time.perf_counter() - self.hold_ended_t < HOLD_CLICK_GUARD):
             return                     # touch uses the long press instead
         self.menu_requested.emit(e.globalPos())
         e.accept()
@@ -1735,6 +1755,8 @@ class ImageView(QWidget):
             last = e.points()[0].position() if e.points() else self._last
             if t == QEvent.Type.TouchCancel:
                 self._tap_valid = False
+            if self._hold_pos is not None:
+                self._end_hold(t == QEvent.Type.TouchCancel)
             self._end_gesture(last)
             self._touching = False
 
@@ -1901,6 +1923,12 @@ class ImageView(QWidget):
             p.drawPixmap(0, 0, self._fade_pix)
         if self.overlay and not self._no_overlay:
             self._draw_overlay(p)
+        if self._hold_pos is not None:              # held long enough: lift for the menu
+            p.setOpacity(1.0)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            p.setPen(QPen(QColor(255, 255, 255, 220), 3))
+            p.setBrush(QColor(255, 255, 255, 60))
+            p.drawEllipse(self._hold_pos, 34, 34)
 
 
 # --------------------------------------------------------------------------
@@ -2092,6 +2120,17 @@ class MainWindow(QMainWindow):
         self._action("Rename", self.rename_photo, ["F2"], i18n=False)
         self._action("Show in Explorer", self.show_in_explorer, ["Ctrl+E"], i18n=False)
 
+    def eventFilter(self, obj, e):
+        # Menu opened by a long press: the right click Windows makes when the finger
+        # is lifted must not close it (or pick an item)
+        if (obj is self.menu
+                and e.type() in (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonRelease,
+                                 QEvent.Type.MouseButtonDblClick)
+                and e.button() == Qt.MouseButton.RightButton
+                and time.perf_counter() - self.view.hold_ended_t < HOLD_CLICK_GUARD):
+            return True
+        return super().eventFilter(obj, e)
+
     def _menu_action(self, text, slot, shortcut=None):
         a = QAction(text, self.menu)
         self._tr_reg(a.setText, text_key(text))
@@ -2104,6 +2143,7 @@ class MainWindow(QMainWindow):
 
     def _build_menu(self):
         self.menu = QMenu(self)
+        self.menu.installEventFilter(self)       # (Windows' long press right click)
         self.m_open = self._menu_action(tr("m_open"), self.open_dialog, "Ctrl+O")
         self.menu.addSeparator()
         self._build_slide_menu()
