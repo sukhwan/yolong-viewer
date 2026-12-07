@@ -25,7 +25,7 @@ from collections import OrderedDict
 
 from PySide6.QtCore import (
     QEasingCurve, QEvent, QFile, QLocale, QObject, QPointF, QRectF, QRunnable, QSettings,
-    QPoint, QProcess, QSize, QSizeF, Qt, QThreadPool, QTimer, QVariantAnimation, Signal,
+    QPoint, QProcess, QSize, QStandardPaths, QSizeF, Qt, QThreadPool, QTimer, QVariantAnimation, Signal,
 )
 from PySide6.QtGui import (
     QAction, QActionGroup, QColor, QEventPoint, QFont, QGuiApplication, QIcon, QImage,
@@ -59,6 +59,19 @@ def keep_awake(on):
         ES_CONTINUOUS, ES_SYSTEM_REQUIRED, ES_DISPLAY_REQUIRED = 0x80000000, 0x1, 0x2
         flags = ES_CONTINUOUS | (ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED if on else 0)
         return bool(ctypes.windll.kernel32.SetThreadExecutionState(flags))
+    except Exception:
+        return False
+
+
+def set_wallpaper(path):
+    """Windows desktop background (the current fill / fit style is kept)."""
+    if sys.platform != "win32":
+        return False
+    try:
+        import ctypes
+        SPI_SETDESKWALLPAPER, SPIF_UPDATEINIFILE, SPIF_SENDCHANGE = 0x14, 0x1, 0x2
+        return bool(ctypes.windll.user32.SystemParametersInfoW(
+            SPI_SETDESKWALLPAPER, 0, path, SPIF_UPDATEINIFILE | SPIF_SENDCHANGE))
     except Exception:
         return False
 
@@ -154,6 +167,9 @@ TEXT = {
     "m_info": ("파일 정보 / EXIF", "File info / EXIF"),
     "m_confirm_delete": ("삭제 시 확인 묻기", "Ask before deleting"),
     "m_explorer": ("탐색기에서 파일 위치 열기", "Show in File Explorer"),
+    "m_wallpaper": ("바탕 화면 배경으로 설정", "Set as desktop background"),
+    "wallpaper_done": ("바탕 화면 배경으로 설정했습니다", "Set as the desktop background"),
+    "wallpaper_failed": ("바탕 화면 배경을 바꾸지 못했습니다", "Couldn't change the desktop background"),
     "m_copy": ("클립보드로 복사", "Copy to clipboard"),
     "copied": ("클립보드에 복사했습니다", "Copied to the clipboard"),
     "m_wheel": ("마우스 휠", "Mouse wheel"),
@@ -1517,6 +1533,7 @@ class MainWindow(QMainWindow):
         self._build_slide_menu()
         self.m_info = self._menu_action(tr("m_info"), self.show_info, "I")
         self.m_copy = self._menu_action(tr("m_copy"), self.copy_photo, "Ctrl+C")
+        self.m_wallpaper = self._menu_action(tr("m_wallpaper"), self.set_as_wallpaper)
         self.m_explorer = self._menu_action(tr("m_explorer"), self.show_in_explorer, "Ctrl+E")
         self.menu.addSeparator()
         self.m_print = self._menu_action(tr("m_print"), self.print_photo, "Ctrl+P")
@@ -1684,6 +1701,7 @@ class MainWindow(QMainWindow):
         self.m_info.setEnabled(has)
         self.m_explorer.setEnabled(has)
         self.m_copy.setEnabled(self._print_image() is not None)
+        self.m_wallpaper.setEnabled(self._print_image() is not None)
         self.m_delete.setEnabled(has)
         self.menu.popup(gpos)
 
@@ -1996,6 +2014,30 @@ class MainWindow(QMainWindow):
             from PySide6.QtGui import QDesktopServices
             from PySide6.QtCore import QUrl
             QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.dirname(path)))
+
+    def set_as_wallpaper(self):
+        """Save the photo as shown to a copy (any format, rotation applied) and use it
+        as the desktop background, so deleting or moving the original is safe."""
+        img = self._print_image()
+        if img is None:
+            return
+        folder = os.path.join(QStandardPaths.writableLocation(
+            QStandardPaths.StandardLocation.GenericDataLocation), "YolongViewer")   # %LOCALAPPDATA%
+        os.makedirs(folder, exist_ok=True)
+        path = os.path.normpath(os.path.join(folder, "wallpaper.jpg"))
+        if img.hasAlphaChannel():                     # JPEG has no transparency: put it on black
+            flat = QImage(img.size(), QImage.Format.Format_RGB32)
+            flat.fill(QColor("black"))
+            p = QPainter(flat)
+            p.drawImage(0, 0, img)
+            p.end()
+            img = flat
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            ok = img.save(path, "JPG", 95) and set_wallpaper(path)
+        finally:
+            QApplication.restoreOverrideCursor()
+        self.show_toast(tr("wallpaper_done") if ok else tr("wallpaper_failed"))
 
     def copy_photo(self):
         img = self._print_image()

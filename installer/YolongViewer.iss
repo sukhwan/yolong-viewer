@@ -93,5 +93,10 @@ Root: HKA; Subkey: "{#CapKey}\FileAssociations"; ValueType: string; ValueName: "
 #endsub
 #for {Ext = Copy(Rest, 1, Pos(" ", Rest) - 1); Pos(" ", Rest) > 0; Rest = Copy(Rest, Pos(" ", Rest) + 1, Len(Rest)), Ext = Copy(Rest, 1, Pos(" ", Rest) - 1)} AssocExt
 
+[UninstallDelete]
+; copy made by "Set as desktop background" (Windows keeps its own copy of the wallpaper)
+Type: files; Name: "{localappdata}\YolongViewer\wallpaper.jpg"
+Type: dirifempty; Name: "{localappdata}\YolongViewer"
+
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
