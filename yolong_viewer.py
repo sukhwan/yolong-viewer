@@ -181,6 +181,8 @@ TEXT = {
     "thumbs_tip": ("썸네일 줄 보이기/숨기기 (T)", "Show/hide thumbnails (T)"),
     "fullscreen": ("⛶ 전체 화면", "⛶ Full screen"),
     "fullscreen_tip": ("전체 화면 (F11)", "Full screen (F11)"),
+    "spread": ("📖 2장씩", "📖 2 pages"),
+    "spread_tip": ("2장씩 보기 켜기/끄기 (D)", "Two pages side by side on/off (D)"),
     "about_tip": ("정보 (F1)", "About (F1)"),
     "print": ("🖨 인쇄", "🖨 Print"),
     "print_tip": ("인쇄 (Ctrl+P)", "Print (Ctrl+P)"),
@@ -2003,6 +2005,9 @@ class MainWindow(QMainWindow):
         tb.addAction(self.act_thumbs)
         tb.addAction(self._action(tr("fullscreen"), self.toggle_fullscreen, ["F11", "F"],
                                   tip=tr("fullscreen_tip")))
+        self.act_spread = self._action(tr("spread"), self._toggle_spread, ["D"], checkable=True,
+                                       tip=tr("spread_tip"))
+        tb.addAction(self.act_spread)
         tb.addAction(self._action("ⓘ", self.show_about, ["F1"], tip=tr("about_tip")))
 
     def _build_shortcuts(self):
@@ -2563,9 +2568,21 @@ class MainWindow(QMainWindow):
                     self._request(k, 1)
             self._push_view(reset=False)
 
+    def _toggle_spread(self):
+        """Toolbar 📖 / D: two pages on (the kind chosen last, cover alone at first) or off,
+        through the Settings menu items so both stay the same."""
+        want = "off" if self.spread else self.settings.value("spread_last", "cover")
+        if want not in ("off", "cover", "pairs"):
+            want = "cover"
+        radios = [a for a in self.spread_menu.actions() if a.isCheckable()]
+        radios[("off", "cover", "pairs").index(want)].trigger()
+
     def _set_spread(self, value):
         """Settings > Two pages side by side: off / cover page alone / in pairs."""
         self.spread = None if value == "off" else value
+        if self.spread:
+            self.settings.setValue("spread_last", self.spread)   # what the toolbar button turns on
+        self.act_spread.setChecked(bool(self.spread))
         self._spread_cache.clear()
         self._update_actions()
         self._slide_queue = []
