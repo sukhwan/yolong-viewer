@@ -33,7 +33,7 @@ from PySide6.QtGui import (
     QTransform,
 )
 from PySide6.QtWidgets import (
-    QApplication, QDialog, QDialogButtonBox, QFileDialog, QLabel, QListView, QListWidget,
+    QApplication, QDialog, QDialogButtonBox, QFileDialog, QInputDialog, QLineEdit, QLabel, QListView, QListWidget,
     QListWidgetItem, QMainWindow, QMenu, QMessageBox, QScroller, QSizePolicy,
     QTextBrowser, QToolBar, QToolButton, QVBoxLayout, QWidget,
 )
@@ -170,6 +170,12 @@ TEXT = {
     "m_wallpaper": ("바탕 화면 배경으로 설정", "Set as desktop background"),
     "wallpaper_done": ("바탕 화면 배경으로 설정했습니다", "Set as the desktop background"),
     "wallpaper_failed": ("바탕 화면 배경을 바꾸지 못했습니다", "Couldn't change the desktop background"),
+    "m_rename": ("이름 바꾸기", "Rename"),
+    "rename_label": ("새 이름:", "New name:"),
+    "rename_invalid": ("파일 이름에는 다음 문자를 쓸 수 없습니다:\n\\ / : * ? \" < > |",
+                       "A file name can't contain any of these characters:\n\\ / : * ? \" < > |"),
+    "rename_exists": ("같은 이름의 파일이 이미 있습니다:\n{name}", "A file with this name already exists:\n{name}"),
+    "rename_failed": ("이름을 바꾸지 못했습니다:\n{err}", "Couldn't rename the file:\n{err}"),
     "m_copy": ("클립보드로 복사", "Copy to clipboard"),
     "copied": ("클립보드에 복사했습니다", "Copied to the clipboard"),
     "m_wheel": ("마우스 휠", "Mouse wheel"),
@@ -1514,6 +1520,7 @@ class MainWindow(QMainWindow):
         self._action("Slideshow", self.toggle_slideshow, ["F5"], i18n=False)
         self._action("File info", self.show_info, ["I"], i18n=False)
         self._action("Copy", self.copy_photo, ["Ctrl+C"], i18n=False)
+        self._action("Rename", self.rename_photo, ["F2"], i18n=False)
         self._action("Show in Explorer", self.show_in_explorer, ["Ctrl+E"], i18n=False)
 
     def _menu_action(self, text, slot, shortcut=None):
@@ -1537,6 +1544,7 @@ class MainWindow(QMainWindow):
         self.m_explorer = self._menu_action(tr("m_explorer"), self.show_in_explorer, "Ctrl+E")
         self.menu.addSeparator()
         self.m_print = self._menu_action(tr("m_print"), self.print_photo, "Ctrl+P")
+        self.m_rename = self._menu_action(tr("m_rename"), self.rename_photo, "F2")
         self.m_delete = self._menu_action(tr("m_delete"), self.delete_photo, "Delete")
         self.menu.addSeparator()
         self.m_confirm = QAction(tr("m_confirm_delete"), self.menu, checkable=True)
@@ -1703,6 +1711,7 @@ class MainWindow(QMainWindow):
         self.m_copy.setEnabled(self._print_image() is not None)
         self.m_wallpaper.setEnabled(self._print_image() is not None)
         self.m_delete.setEnabled(has)
+        self.m_rename.setEnabled(has)
         self.menu.popup(gpos)
 
     # ---- opening --------------------------------------------------------
@@ -1921,6 +1930,64 @@ class MainWindow(QMainWindow):
         h += table(exif) if exif else f"<p style='color:#9a9a9a;'>{html.escape(tr('i_no_exif'))}</p>"
         self.info_text.setHtml(h)
         self.info_dlg.setWindowTitle(tr("info_title", name=name))
+
+    # ---- rename -------------------------------------------------------------
+    def rename_photo(self):
+        """Rename the current file (F2). The name part is selected, the extension kept."""
+        if not self.files:
+            return
+        i = self.index
+        old = self.files[i]
+        name = os.path.basename(old)
+        dlg = QInputDialog(self)
+        dlg.setWindowTitle(tr("m_rename"))
+        dlg.setLabelText(tr("rename_label"))
+        dlg.setTextValue(name)
+        dlg.resize(max(420, dlg.sizeHint().width()), dlg.sizeHint().height())
+        stem = len(os.path.splitext(name)[0])
+        QTimer.singleShot(0, lambda: dlg.findChild(QLineEdit) and dlg.findChild(QLineEdit).setSelection(0, stem))
+        while True:
+            if dlg.exec() != QDialog.DialogCode.Accepted:
+                return
+            new_name = dlg.textValue().strip().rstrip(".")
+            if new_name and not os.path.splitext(new_name)[1]:
+                new_name += os.path.splitext(name)[1]          # extension removed: keep it
+            if not new_name or new_name == name:
+                return
+            if re.search(r'[\\/:*?"<>|]', new_name):
+                QMessageBox.warning(self, APP_NAME, tr("rename_invalid"))
+                continue
+            new = os.path.join(os.path.dirname(old), new_name)
+            if os.path.exists(new) and not same_path(new, old):    # same_path: only the case changed
+                QMessageBox.warning(self, APP_NAME, tr("rename_exists", name=new_name))
+                continue
+            try:
+                os.rename(old, new)
+            except OSError as err:
+                QMessageBox.warning(self, APP_NAME, tr("rename_failed", err=err.strerror or err))
+                continue
+            break
+        self._renamed(i, old, new)
+
+    def _renamed(self, i, old, new):
+        self.files[i] = new
+        self.pos = {f: k for k, f in enumerate(self.files)}
+        if old in self.cache:
+            self.cache[new] = self.cache.pop(old)
+        task = self.pending.pop(old, None)
+        if task is not None and not self.pool.tryTake(task):
+            pass                          # running: its result (old path) is ignored
+        if old in self.rotations:
+            self.rotations[new] = self.rotations.pop(old)
+        self._slide_queue = [new if f == old else f for f in self._slide_queue]
+        item = self.thumbs.item(i)
+        if item is not None:
+            item.setToolTip(os.path.basename(new))
+        self.thumb_pool.start(ThumbTask(new, self.signals))
+        if new not in self.cache:
+            self._request(i, 2)
+        self._push_view(reset=False)
+        self._update_ui()
 
     # ---- delete -------------------------------------------------------------
     def delete_photo(self):
