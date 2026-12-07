@@ -105,6 +105,8 @@ DOUBLE_TAP_DIST = 40     # px between two taps
 LONG_PRESS_TIME = 0.6    # s a finger must rest to open the menu
 SLIDE_SECONDS = (1, 2, 3, 4, 5, 10, 15, 20, 30, 60)
 THUMB_SIZE = QSize(96, 72)
+THUMB_AHEAD = 40         # thumbnails loaded beyond each side of the visible strip
+THUMB_KEEP = 150         # ... and kept in memory up to this far away
 
 EXT_FMT = {                      # read by Qt itself
     ".jpg": "jpeg", ".jpeg": "jpeg", ".jpe": "jpeg", ".jfif": "jpeg",
@@ -755,17 +757,17 @@ class ImageTask(QRunnable):
 
 
 class ThumbTask(QRunnable):
-    def __init__(self, path, signals):
+    def __init__(self, path, box, signals):
         super().__init__()
         self.path = path
+        self.box = box                # thumbnail size in device pixels
         self.signals = signals
+        self.setAutoDelete(False)     # the window keeps a reference (tryTake)
 
     def run(self):
-        box = THUMB_SIZE * 2
+        box = self.box
         img = read_image(self.path, box)
-        if img.isNull():
-            return
-        if img.width() > box.width() or img.height() > box.height():
+        if not img.isNull() and (img.width() > box.width() or img.height() > box.height()):
             img = img.scaled(box, Qt.AspectRatioMode.KeepAspectRatio,
                              Qt.TransformationMode.SmoothTransformation)
         try:
@@ -1587,6 +1589,10 @@ class MainWindow(QMainWindow):
         self._slide_on = False
         self._slide_fs = False        # the slideshow switched to full screen
         self.info_dlg = None
+        self._thumb_tasks = {}        # path -> queued / running ThumbTask
+        self._thumb_done = set()      # paths whose thumbnail is shown now
+        self._thumb_timer = QTimer(self, singleShot=True, interval=60)
+        self._thumb_timer.timeout.connect(self._load_visible_thumbs)
 
         screen = QGuiApplication.primaryScreen()
         sz = screen.size() * screen.devicePixelRatio()
@@ -1619,6 +1625,7 @@ class MainWindow(QMainWindow):
         self.thumbs.setHorizontalScrollMode(QListView.ScrollMode.ScrollPerPixel)
         self.thumbs.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.thumbs.itemClicked.connect(lambda it: self.go(self.thumbs.row(it)))
+        self.thumbs.horizontalScrollBar().valueChanged.connect(lambda _: self._thumb_timer.start())
         QScroller.grabGesture(self.thumbs.viewport(), QScroller.ScrollerGestureType.TouchGesture)
         ph = QPixmap(THUMB_SIZE)
         ph.fill(QColor("#2e2e2e"))
@@ -1972,7 +1979,9 @@ class MainWindow(QMainWindow):
             ensure_pil()              # before any worker needs Pillow
         self.stop_slideshow()
         self.pool.clear()
+        self._cancel_thumbs()
         self.thumb_pool.clear()
+        self._thumb_tasks.clear()
         self.cache.clear()
         self.pending.clear()
         self.folder = folder
@@ -1988,22 +1997,69 @@ class MainWindow(QMainWindow):
         self.go(start)
 
     def _fill_thumbs(self, start):
+        self._cancel_thumbs()
+        self._thumb_done.clear()
         self.thumbs.clear()
         for f in self.files:
             it = QListWidgetItem(self._thumb_placeholder, "")
             it.setToolTip(os.path.basename(f))
             it.setSizeHint(THUMB_SIZE + QSize(10, 10))
             self.thumbs.addItem(it)
-        # load thumbnails starting at the current photo and working outward
+        self._thumb_timer.start()     # only the part of the strip that can be seen is loaded
+
+    # ---- thumbnails: load what is visible, forget what is far away ------------
+    def _visible_range(self):
+        n = self.thumbs.count()
+        if n == 0:
+            return 0, -1
+        vp = self.thumbs.viewport()
+        y = vp.height() // 2
+        a = self.thumbs.indexAt(QPoint(2, y)).row()
+        b = self.thumbs.indexAt(QPoint(vp.width() - 3, y)).row()
+        if a < 0 or b < 0:            # not laid out yet: around the current photo
+            per = max(1, vp.width() // (THUMB_SIZE.width() + 10))
+            c = max(0, self.index)
+            a, b = max(0, c - per // 2), min(n - 1, c + per // 2)
+        return min(a, b), max(a, b)
+
+    def _thumb_box(self):
+        return THUMB_SIZE * self.devicePixelRatioF()
+
+    def _request_thumb(self, path, force=False):
+        if force:
+            self._thumb_done.discard(path)
+            task = self._thumb_tasks.pop(path, None)
+            if task is not None:
+                self.thumb_pool.tryTake(task)
+        if path in self._thumb_done or path in self._thumb_tasks:
+            return
+        task = ThumbTask(path, self._thumb_box(), self.signals)
+        self._thumb_tasks[path] = task
+        self.thumb_pool.start(task)
+
+    def _cancel_thumbs(self, keep=None):
+        for path, task in list(self._thumb_tasks.items()):
+            if (keep is None or path not in keep) and self.thumb_pool.tryTake(task):
+                del self._thumb_tasks[path]
+
+    def _load_visible_thumbs(self):
+        if not self.thumbs.isVisible() or not self.files:
+            return
+        a, b = self._visible_range()
         n = len(self.files)
-        order = [start]
-        for k in range(1, n):
-            if start + k < n:
-                order.append(start + k)
-            if start - k >= 0:
-                order.append(start - k)
-        for i in order:
-            self.thumb_pool.start(ThumbTask(self.files[i], self.signals))
+        lo, hi = max(0, a - THUMB_AHEAD), min(n - 1, b + THUMB_AHEAD)
+        want = sorted(range(lo, hi + 1), key=lambda k: (not a <= k <= b, abs(k - (a + b) / 2)))
+        wanted = {self.files[k] for k in want}
+        self._cancel_thumbs(keep=wanted)                 # scrolled past: not needed any more
+        for k in want:
+            self._request_thumb(self.files[k])
+        keep_lo, keep_hi = a - THUMB_KEEP, b + THUMB_KEEP
+        for path in list(self._thumb_done):              # free thumbnails far away
+            k = self.pos.get(path)
+            if k is None or not keep_lo <= k <= keep_hi:
+                self._thumb_done.discard(path)
+                if k is not None and self.thumbs.item(k) is not None:
+                    self.thumbs.item(k).setIcon(self._thumb_placeholder)
 
     # ---- navigation -----------------------------------------------------
     def go(self, i):
@@ -2091,6 +2147,7 @@ class MainWindow(QMainWindow):
             self.thumbs.scrollToItem(item, QListWidget.ScrollHint.PositionAtCenter)
         if self.info_dlg is not None and self.info_dlg.isVisible():
             self._fill_info()          # the info window follows the photo
+        self._thumb_timer.start()
 
     # ---- file info / EXIF ---------------------------------------------------
     def show_info(self):
@@ -2205,7 +2262,11 @@ class MainWindow(QMainWindow):
         item = self.thumbs.item(i)
         if item is not None:
             item.setToolTip(os.path.basename(new))
-        self.thumb_pool.start(ThumbTask(new, self.signals))
+        self._thumb_done.discard(old)
+        task = self._thumb_tasks.pop(old, None)
+        if task is not None:
+            self.thumb_pool.tryTake(task)
+        self._request_thumb(new, force=True)
         if new not in self.cache:
             self._request(i, 2)
         self._push_view(reset=False)
@@ -2245,6 +2306,10 @@ class MainWindow(QMainWindow):
             self.pool.tryTake(task)          # a running load is ignored when it ends
         self.cache.pop(path, None)
         self.rotations.pop(path, None)
+        self._thumb_done.discard(path)
+        task = self._thumb_tasks.pop(path, None)
+        if task is not None:
+            self.thumb_pool.tryTake(task)
         self.pos = {f: k for k, f in enumerate(self.files)}
         self.thumbs.takeItem(i)
         if self.files:
@@ -2277,12 +2342,19 @@ class MainWindow(QMainWindow):
             self._push_view(reset=False)
 
     def _on_thumb_loaded(self, path, img):
+        self._thumb_tasks.pop(path, None)
         idx = self.pos.get(path)
         if idx is None:
             return
+        a, b = self._visible_range()
+        if not a - THUMB_KEEP <= idx <= b + THUMB_KEEP:
+            return                                       # scrolled far away meanwhile
+        self._thumb_done.add(path)                       # (also when unreadable: no retry)
         item = self.thumbs.item(idx)
-        if item is not None:
-            item.setIcon(QIcon(QPixmap.fromImage(img)))
+        if item is not None and not img.isNull():
+            pix = QPixmap.fromImage(img)
+            pix.setDevicePixelRatio(self.devicePixelRatioF())
+            item.setIcon(QIcon(pix))
 
     # ---- actions ----------------------------------------------------------
     def _print_image(self):
@@ -2407,7 +2479,7 @@ class MainWindow(QMainWindow):
         if e is not None and e.ok:
             self.cache[path] = Entry(e.full.transformed(QTransform().rotate(rot)),
                                      e.preview.transformed(QTransform().rotate(rot)))
-        self.thumb_pool.start(ThumbTask(path, self.signals))
+        self._request_thumb(path, force=True)
         self._push_view(reset=True)
         self.show_toast(tr("rot_saved"))
 
@@ -2419,10 +2491,16 @@ class MainWindow(QMainWindow):
         self.settings.setValue("thumbs", show)
         if not self.isFullScreen() or self.toolbar.isVisible():
             self.thumbs.setVisible(show)
+        self._thumb_timer.start()
 
     def _set_bars(self, visible):
         self.toolbar.setVisible(visible)
         self.thumbs.setVisible(visible and self.act_thumbs.isChecked())
+        self._thumb_timer.start()
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._thumb_timer.start()      # a wider strip shows more thumbnails
 
     def toggle_fullscreen(self):
         if self.isFullScreen():
