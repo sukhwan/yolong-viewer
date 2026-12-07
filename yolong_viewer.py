@@ -218,6 +218,7 @@ TEXT = {
     "rename_exists": ("같은 이름의 파일이 이미 있습니다:\n{name}", "A file with this name already exists:\n{name}"),
     "rename_failed": ("이름을 바꾸지 못했습니다:\n{err}", "Couldn't rename the file:\n{err}"),
     "m_rotate": ("오른쪽으로 90° 회전", "Rotate 90° right"),
+    "m_rotate_left": ("왼쪽으로 90° 회전", "Rotate 90° left"),
     "m_save_rot": ("회전한 상태로 저장", "Save rotation to file"),
     "m_rot_auto": ("회전하면 바로 파일에 저장", "Save to the file right away when rotating"),
     "rot_view_only": ("이 형식은 파일에 저장할 수 없어 화면에서만 돌렸습니다",
@@ -1879,6 +1880,7 @@ class MainWindow(QMainWindow):
         self._action("File info", self.show_info, ["I"], i18n=False)
         self._action("Copy", self.copy_photo, ["Ctrl+C"], i18n=False)
         self._action("Rename", self.rename_photo, ["F2"], i18n=False)
+        self._action("Rotate left", self.rotate_left, ["L", "Shift+R"], i18n=False)
         self._action("Show in Explorer", self.show_in_explorer, ["Ctrl+E"], i18n=False)
 
     def _menu_action(self, text, slot, shortcut=None):
@@ -1899,6 +1901,7 @@ class MainWindow(QMainWindow):
         self.m_info = self._menu_action(tr("m_info"), self.show_info, "I")
         self.m_copy = self._menu_action(tr("m_copy"), self.copy_photo, "Ctrl+C")
         self.m_rotate = self._menu_action(tr("m_rotate"), self.rotate, "R")
+        self.m_rotate_left = self._menu_action(tr("m_rotate_left"), self.rotate_left, "L")
         self.m_save_rot = self._menu_action(tr("m_save_rot"), self.save_rotation)
         self.m_wallpaper = self._menu_action(tr("m_wallpaper"), self.set_as_wallpaper)
         self.m_explorer = self._menu_action(tr("m_explorer"), self.show_in_explorer, "Ctrl+E")
@@ -2111,6 +2114,7 @@ class MainWindow(QMainWindow):
         self.m_delete.setEnabled(has)
         self.m_rename.setEnabled(has)
         self.m_rotate.setEnabled(has)
+        self.m_rotate_left.setEnabled(has)
         self.m_save_rot.setEnabled(has and self._rot(self.index) != 0)
         self.menu.popup(gpos)
 
@@ -2704,10 +2708,19 @@ class MainWindow(QMainWindow):
         dlg.exec()
 
     def rotate(self):
+        self._rotate_by(90)
+
+    def rotate_left(self):
+        self._rotate_by(-90)
+
+    def _rotate_by(self, degrees):
+        """Turn the photo on screen (90 right, -90 left), and the file too when
+        "save to the file right away" is on. (No-argument slots above: Qt actions
+        pass `checked` to their slot.)"""
         if not self.files:
             return
         path = self.files[self.index]
-        self.rotations[path] = (self.rotations.get(path, 0) + 90) % 360
+        self.rotations[path] = (self.rotations.get(path, 0) + degrees) % 360
         self._push_view(reset=False)
         if self.m_rot_auto.isChecked():
             self.save_rotation(auto=True)
