@@ -618,19 +618,38 @@ def jpeg_with_orientation(data, o):
     return data[:insert_at] + app1 + data[insert_at:]
 
 
+def rotation_format(path):
+    """'jpeg', 'png', 'bmp' if the rotation can be saved into this file, else None.
+    Decided by the file's content, not its name (an iPhone HEIC may be called .jpg)."""
+    try:
+        with open(path, "rb") as f:
+            head = f.read(8)
+    except OSError:
+        return None
+    if head[:3] == bytes([0xFF, 0xD8, 0xFF]):
+        return "jpeg"
+    if head == bytes([0x89]) + b"PNG" + bytes([0x0D, 0x0A, 0x1A, 0x0A]):
+        return "png"
+    if head[:2] == b"BM":
+        return "bmp"
+    return None
+
+
 def save_rotation(path, degrees):
     """Turn the file itself `degrees` clockwise. JPEG: EXIF orientation only (lossless);
     PNG / BMP: pixels are rewritten. Writes a temporary file, then replaces the original."""
-    ext = os.path.splitext(path)[1].lower()
+    kind = rotation_format(path)
+    if kind is None:
+        raise ValueError("not a JPEG, PNG or BMP file")
     tmp = path + ".yolong-tmp"
     try:
-        if ext in (".png", ".bmp"):
+        if kind in ("png", "bmp"):
             reader = QImageReader(path)
             reader.setAutoTransform(True)
             img = reader.read()
             if img.isNull():
                 raise OSError(reader.errorString())
-            if not img.transformed(QTransform().rotate(degrees)).save(tmp, ext[1:].upper()):
+            if not img.transformed(QTransform().rotate(degrees)).save(tmp, kind.upper()):
                 raise OSError("write failed")
             del reader                         # release the file before replacing it
         else:
@@ -2365,7 +2384,8 @@ class MainWindow(QMainWindow):
         rot = self._rot(self.index)
         if not rot:
             return
-        if os.path.splitext(path)[1].lower() not in ROT_SAVE_EXTS:
+        if (os.path.splitext(path)[1].lower() not in ROT_SAVE_EXTS
+                or rotation_format(path) is None):       # e.g. a HEIC named .jpg
             QMessageBox.information(self, APP_NAME, tr("rot_unsupported"))
             return
         e = self.cache.get(path)
