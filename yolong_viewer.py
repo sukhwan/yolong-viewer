@@ -207,6 +207,7 @@ TEXT = {
     "m_small": ("작은 사진", "Small photos"),
     "m_small_actual": ("원래 크기로 보기", "Show at actual size"),
     "m_small_fit": ("화면에 맞게 확대", "Enlarge to fit the window"),
+    "m_settings": ("설정", "Settings"),
     "m_language": ("언어 (Language)", "Language (언어)"),
     "m_wrap": ("맨 처음/마지막으로 이어서 넘기기", "Wrap around (last → first)"),
     "info_title": ("파일 정보 - {name}", "File info - {name}"),
@@ -1733,24 +1734,28 @@ class MainWindow(QMainWindow):
         self.m_rename = self._menu_action(tr("m_rename"), self.rename_photo, "F2")
         self.m_delete = self._menu_action(tr("m_delete"), self.delete_photo, "Delete")
         self.menu.addSeparator()
-        self.m_confirm = QAction(tr("m_confirm_delete"), self.menu, checkable=True)
+        om = self.opt_menu = self.menu.addMenu(tr("m_settings"))     # options, saved
+        self._tr_reg(om.setTitle, "m_settings")
+        self.m_confirm = QAction(tr("m_confirm_delete"), om, checkable=True)
         self._tr_reg(self.m_confirm.setText, "m_confirm_delete")
         self.m_confirm.setChecked(self.settings.value("confirm_delete", True, type=bool))
         self.m_confirm.toggled.connect(lambda on: self.settings.setValue("confirm_delete", on))
-        self.menu.addAction(self.m_confirm)
-        self.m_wrap = QAction(tr("m_wrap"), self.menu, checkable=True)
+        om.addAction(self.m_confirm)
+        self.m_wrap = QAction(tr("m_wrap"), om, checkable=True)
         self._tr_reg(self.m_wrap.setText, "m_wrap")
         self.m_wrap.setChecked(self.settings.value("wrap", False, type=bool))
         self.m_wrap.toggled.connect(self._set_wrap)
-        self.menu.addAction(self.m_wrap)
-        self._build_wheel_menu()
+        om.addAction(self.m_wrap)
+        om.addSeparator()
         self._build_sort_menu()
+        self._build_wheel_menu()
         self.small_menu = self._radio_menu(
             "m_small", "small_photos", "actual", [("actual", "m_small_actual"), ("fit", "m_small_fit")],
             lambda v: self.view.set_enlarge_small(v == "fit"))
         self.bg_menu = self._radio_menu(
             "m_bg", "background", "dark",
             [(k, "m_bg_" + k) for k in BACKGROUNDS], self.view.set_background)
+        om.addSeparator()
         self._build_lang_menu()
         self.menu.addSeparator()
         self.m_about = self._menu_action(tr("m_about"), self.show_about, "F1")
@@ -1802,7 +1807,7 @@ class MainWindow(QMainWindow):
 
     def _radio_menu(self, title_key, setting, default, choices, apply):
         """Submenu of radio items [(value, text_key)], saved in QSettings."""
-        sm = self.menu.addMenu(tr(title_key))
+        sm = self.opt_menu.addMenu(tr(title_key))
         self._tr_reg(sm.setTitle, title_key)
         self._radio_group(sm, setting, default, choices, apply)
         return sm
@@ -1834,7 +1839,7 @@ class MainWindow(QMainWindow):
                                            [("zoom", "m_wheel_zoom"), ("nav", "m_wheel_nav")], apply)
 
     def _build_sort_menu(self):
-        sm = self.menu.addMenu(tr("m_sort"))
+        sm = self.opt_menu.addMenu(tr("m_sort"))
         self._tr_reg(sm.setTitle, "m_sort")
         self._radio_group(sm, "sort", "name", [(k, "m_sort_" + k) for k in SORT_KEYS],
                           lambda v: self.set_sort(by=v), initial=False)
@@ -1865,7 +1870,7 @@ class MainWindow(QMainWindow):
         self.go(i)
 
     def _build_lang_menu(self):
-        lm = self.menu.addMenu(tr("m_language"))
+        lm = self.opt_menu.addMenu(tr("m_language"))
         self._tr_reg(lm.setTitle, "m_language")
         grp = QActionGroup(lm)
         self.m_langs = {}

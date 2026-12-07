@@ -11,7 +11,7 @@ A touch-friendly image viewer for Windows: swipe left/right to change photos and
 - **Installer (recommended):** download and run `YolongViewer-<version>-Setup.exe`. It creates Start menu and desktop shortcuts and can be removed from Windows **Settings > Apps**. You can also install it "just for me" without administrator rights.
 - **Zip (no installation):** download `YolongViewer-<version>-win64.zip`, extract it and run `YolongViewer.exe`. The exe needs the `_internal` folder next to it, so always move the whole folder.
 
-The program starts in the language you chose in the installer (Korean or English; the zip version follows the Windows language). You can switch at any time with right click > **Language**.
+The program starts in the language you chose in the installer (Korean or English; the zip version follows the Windows language). You can switch at any time with right click > **Settings > Language**.
 
 > **If "Windows protected your PC" appears**
 > The program is not code-signed yet, so SmartScreen may warn you the first time you run it.
@@ -23,28 +23,28 @@ The program starts in the language you chose in the installer (Korean or English
 |---|---|---|
 | Next / previous photo | Swipe left or right (over 20% of the width, or a quick flick) | Drag left/right, ← →, PgUp/PgDn, Space/Backspace, arrow buttons |
 | Zoom in / out | Pinch with two fingers | Mouse wheel (or Ctrl+wheel, see below), touchpad pinch, + / - |
-| Mouse wheel changes the photo instead of zooming | | Right click > Mouse wheel > Previous / next photo |
+| Mouse wheel changes the photo instead of zooming | | Right click > Settings > Mouse wheel > Previous / next photo |
 | Move around a zoomed photo | Drag with one finger | Drag |
 | Zoom ↔ fit to window | Double tap | Double click, 0 (fit) |
-| Small photos: actual size or enlarged to fit the window | Menu > Small photos | Right click > Small photos |
+| Small photos: actual size or enlarged to fit the window | Menu > Settings > Small photos | Right click > Settings > Small photos |
 | Rotate (view only, the file is not changed) | ⟳ Rotate | R |
 | Save the rotation to the file (JPEG: lossless, only the EXIF orientation changes; PNG / BMP: rewritten) | Menu > Save rotation to file | Right click > Save rotation to file |
 | Full screen | ⛶ Full screen; in full screen a single tap shows/hides the toolbar | F11 / F, Esc to leave |
 | Thumbnail strip | ▦ Thumbnails; scroll the strip with your finger | T |
-| Background: dark gray, black, gray, white, or a checkerboard under transparent images | Menu > Background | Right click > Background |
+| Background: dark gray, black, gray, white, or a checkerboard under transparent images | Menu > Settings > Background | Right click > Settings > Background |
 | First / last photo | | Home / End |
-| Sort by name, date modified, date taken (EXIF) or file size, ascending or descending | Menu > Sort by | Right click > Sort by |
-| Go from the last photo to the first (and back) | Turn on **Wrap around** in the menu, then swipe as usual | ← → as usual |
+| Sort by name, date modified, date taken (EXIF) or file size, ascending or descending | Menu > Settings > Sort by | Right click > Settings > Sort by |
+| Go from the last photo to the first (and back) | Turn on **Settings > Wrap around** in the menu, then swipe as usual | ← → as usual |
 | Rename the file | Menu > Rename | F2 |
 | Copy to clipboard (as shown, rotation included) | Menu > Copy to clipboard | Ctrl+C |
 | Show the file in File Explorer | Menu > Show in File Explorer | Ctrl+E |
 | Set as desktop background (as shown, any format) | Menu > Set as desktop background | Right click > Set as desktop background |
 | Print (as shown, rotation included, fitted to the page) | 🖨 Print | Ctrl+P |
-| Delete (moves the photo to the Recycle Bin; turn off **Ask before deleting** in the menu to skip the question) | 🗑 Delete | Delete, then Enter |
+| Delete (moves the photo to the Recycle Bin; turn off **Settings > Ask before deleting** in the menu to skip the question) | 🗑 Delete | Delete, then Enter |
 | About | ⓘ | F1 |
 | Slideshow (full screen, the screen stays on; interval, in order / random, repeat and slide / fade transition in the menu) | Menu > Slideshow | F5, Esc to stop |
 | File info / EXIF (camera, exposure, GPS, ...; follows the photo you are viewing) | Menu > File info / EXIF | I |
-| Menu (Open, Slideshow, File info, Copy, Print, Delete, options, About) | Touch and hold | Right click |
+| Menu (Open, Slideshow, File info, Copy, Print, Rename, Delete, Settings, About) | Touch and hold | Right click |
 
 While a photo is zoomed in, swiping moves around inside the photo instead of changing it. Double tap to go back to fit, then swipe.
 
