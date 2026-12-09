@@ -1227,7 +1227,7 @@ class ImageView(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_AcceptTouchEvents)
         self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        self.setMinimumSize(200, 150)
+        self.setMinimumSize(400, 300)
         self.setCursor(Qt.CursorShape.OpenHandCursor)
 
         self.cur = self.prev_e = self.next_e = None
