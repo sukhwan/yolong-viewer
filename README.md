@@ -11,7 +11,7 @@ A touch-friendly image viewer for Windows: swipe left/right to change photos and
 - **Installer (recommended):** download and run `YolongViewer-<version>-Setup.exe`. It creates Start menu and desktop shortcuts and can be removed from Windows **Settings > Apps**. You can also install it "just for me" without administrator rights.
 - **Zip (no installation):** download `YolongViewer-<version>-win64.zip`, extract it and run `YolongViewer.exe`. The exe needs the `_internal` folder next to it, so always move the whole folder.
 
-The program starts in the language you chose in the installer (Korean or English; the zip version follows the Windows language). You can switch at any time with right click > **Settings > Language**.
+The program speaks Korean, English, German, Spanish, French, Mongolian, Russian, Japanese and Chinese (Simplified and Traditional). It starts in the language you chose in the installer (the zip version follows the Windows language, or English if Windows uses another language). You can switch at any time with right click > **Settings > Language**.
 
 > **If "Windows protected your PC" appears**
 > The program is not code-signed yet, so SmartScreen may warn you the first time you run it.
@@ -86,7 +86,7 @@ pip install -r requirements.txt
 python yolong_viewer.py "C:\Photos\IMG_0001.jpg"
 ```
 
-`run.bat` starts it without a console window. Set the environment variable `YOLONG_LANG=en` or `YOLONG_LANG=ko` to force the UI language (it overrides the menu setting).
+`run.bat` starts it without a console window. Set the environment variable `YOLONG_LANG` to `ko`, `en`, `de`, `es`, `fr`, `mn`, `ru`, `ja`, `zh-hans` or `zh-hant` to force the UI language (it overrides the menu setting). The Korean and English texts are in `yolong_viewer.py`, the other languages in `yolong_i18n.py`.
 
 ## Build the exe
 

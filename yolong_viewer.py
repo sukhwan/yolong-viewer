@@ -41,6 +41,8 @@ from PySide6.QtWidgets import (
     QTextBrowser, QToolBar, QToolButton, QVBoxLayout, QWidget,
 )
 
+from yolong_i18n import LANGUAGES, TRANSLATIONS
+
 __version__ = "1.0.0"
 
 APP_NAME = "Yolong Viewer"
@@ -165,11 +167,11 @@ ANIM_MAX_BYTES = 400 * 1024 * 1024   # bigger animations show only the first fra
 
 
 # --------------------------------------------------------------------------
-# UI text: Korean when Windows is Korean, English otherwise.
-# Set YOLONG_LANG=ko or YOLONG_LANG=en to force a language.
+# UI text: the Windows language if there is a translation for it, English otherwise.
+# Korean and English are here; the other languages are in yolong_i18n.py.
+# Set YOLONG_LANG=<code> (ko, en, de, ...; see LANGUAGES) to force a language.
 # --------------------------------------------------------------------------
-_LGPL_URL = "https://www.gnu.org/licenses/lgpl-3.0.html"
-_QT_SRC_URL = "https://download.qt.io/official_releases/QtForPython/"
+from yolong_i18n import LGPL_URL as _LGPL_URL, QT_SRC_URL as _QT_SRC_URL  # noqa: E402
 TEXT = {
     "drop_hint": ("사진을 열려면 '열기'를 누르거나\n사진 파일을 이 창에 끌어다 놓으세요",
                   "Click 'Open' or drag a photo\nonto this window"),
@@ -352,23 +354,46 @@ TEXT = {
         "HEIC/AVIF/PSD support uses Pillow, pi-heif, libheif (LGPL v3) and "
         "libde265 (LGPL v3).<br>"
         "For the other licenses see THIRD_PARTY_NOTICES.txt in the program folder."),
+    "orient_1": ("기본", "Normal"),
+    "orient_2": ("좌우 반전", "Mirrored"),
+    "orient_3": ("180°", "180°"),
+    "orient_4": ("상하 반전", "Flipped"),
+    "orient_5": ("반전 + 90°", "Mirrored + 90°"),
+    "orient_6": ("시계 방향 90°", "90° clockwise"),
+    "orient_7": ("반전 + 270°", "Mirrored + 270°"),
+    "orient_8": ("반시계 방향 90°", "90° counter-clockwise"),
 }
+LANG_CODES = tuple(code for code, _ in LANGUAGES)
 _lang = None
 
 
+def system_lang():
+    """Code of the Windows language if the program speaks it, else 'en'."""
+    loc = QLocale.system()
+    lang = loc.language()
+    if lang == QLocale.Language.Chinese:
+        trad = (loc.script() == QLocale.Script.TraditionalChineseScript
+                or loc.name().split("_")[-1] in ("TW", "HK", "MO"))
+        return "zh-hant" if trad else "zh-hans"
+    return {QLocale.Language.Korean: "ko", QLocale.Language.German: "de",
+            QLocale.Language.French: "fr", QLocale.Language.Spanish: "es",
+            QLocale.Language.Russian: "ru", QLocale.Language.Mongolian: "mn",
+            QLocale.Language.Japanese: "ja"}.get(lang, "en")
+
+
 def ui_lang():
-    """'ko' or 'en': YOLONG_LANG, else the choice saved in the menu (the installer
-    stores the setup language there), else the Windows language."""
+    """Language code (see LANGUAGES): YOLONG_LANG, else the choice saved in the menu
+    (the installer stores the setup language there), else the Windows language."""
     global _lang
     if _lang is None:
         forced = os.environ.get("YOLONG_LANG", "").lower()
         saved = str(QSettings(ORG_NAME, ORG_NAME).value("language", "") or "").lower()
-        if forced in ("ko", "en"):
+        if forced in LANG_CODES:
             _lang = forced
-        elif saved in ("ko", "en"):
+        elif saved in LANG_CODES:
             _lang = saved
         else:
-            _lang = "ko" if QLocale.system().language() == QLocale.Language.Korean else "en"
+            _lang = system_lang()
     return _lang
 
 
@@ -378,14 +403,21 @@ def set_ui_lang(lang):
     QSettings(ORG_NAME, ORG_NAME).setValue("language", lang)
 
 
+def text_in(key, lang):
+    """Text of `key` in `lang`; English where a translation is missing."""
+    if lang == "ko":
+        return TEXT[key][0]
+    return TRANSLATIONS.get(lang, {}).get(key, TEXT[key][1])
+
+
 def text_key(text):
     """TEXT key whose current-language text is `text` (None if there is none)."""
-    i = 0 if ui_lang() == "ko" else 1
-    return next((k for k, v in TEXT.items() if v[i] == text and "{" not in v[i]), None)
+    lang = ui_lang()
+    return next((k for k in TEXT if text_in(k, lang) == text and "{" not in text), None)
 
 
 def tr(key, **kw):
-    text = TEXT[key][0 if ui_lang() == "ko" else 1]
+    text = text_in(key, ui_lang())
     return text.format(**kw) if kw else text
 
 
@@ -1076,12 +1108,6 @@ def _exif_text(v):
     return str(v).strip("\x00 ").strip()
 
 
-ORIENT_NAMES = {1: ("기본", "Normal"), 2: ("좌우 반전", "Mirrored"), 3: ("180°", "180°"),
-                4: ("상하 반전", "Flipped"), 5: ("반전 + 90°", "Mirrored + 90°"),
-                6: ("시계 방향 90°", "90° clockwise"), 7: ("반전 + 270°", "Mirrored + 270°"),
-                8: ("반시계 방향 90°", "90° counter-clockwise")}
-
-
 def read_exif(path, raw=False):
     """EXIF fields as [(label, text)] (empty if none or Pillow is missing).
     raw: the TEXT key ("i_taken", ...) instead of the translated label."""
@@ -1138,8 +1164,8 @@ def read_exif(path, raw=False):
     if wb in (0, 1):
         add("i_wb", tr("i_manual") if wb else tr("i_auto"))
     o = exif.get(0x0112)
-    if o in ORIENT_NAMES:
-        add("i_orient", ORIENT_NAMES[o][0 if ui_lang() == "ko" else 1])
+    if f"orient_{o}" in TEXT:
+        add("i_orient", tr(f"orient_{o}"))
     lat, lon = _gps_deg(gps.get(2), gps.get(1)), _gps_deg(gps.get(4), gps.get(3))
     if lat is not None and lon is not None:
         add("i_gps", f"{lat:.6f}, {lon:.6f}")
@@ -2404,7 +2430,7 @@ class MainWindow(QMainWindow):
         self._tr_reg(lm.setTitle, "m_language")
         grp = QActionGroup(lm)
         self.m_langs = {}
-        for code, label in (("ko", "한국어"), ("en", "English")):
+        for code, label in LANGUAGES:
             a = QAction(label, grp, checkable=True)     # each language in its own words
             a.setChecked(code == ui_lang())
             a.triggered.connect(lambda _=False, code=code: self.set_language(code))
@@ -2422,7 +2448,7 @@ class MainWindow(QMainWindow):
         for setter, key, kw in self._i18n:
             setter(tr(key, **kw))
         for key in ("drop_hint", "no_photos"):        # message shown in the empty view
-            if self.view.message == TEXT[key][0 if old == "ko" else 1]:
+            if self.view.message == text_in(key, old):
                 self.view.set_message(tr(key))
         self._overlay_cache.clear()
         self._update_overlay()
