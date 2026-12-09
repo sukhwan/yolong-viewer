@@ -19,7 +19,7 @@ The program speaks Korean, English, German, Spanish, French, Mongolian, Russian,
 
 ## Controls
 
-The toolbar shows only symbols: 📂 Open, 🖨 Print, 🗑 Delete, ⟲ / ⟳ Rotate, ⤢ Fit, ▦ Thumbnails, 📖 Two pages, ⓘ About, and ⛶ Full screen at the right end (hold the mouse over a button to see what it does). In a narrow window the buttons on the left move behind « at the left end.
+The toolbar shows only symbols: 📂 Open, 🖨 Print, 🗑 Delete, ⟲ / ⟳ Rotate, ⤢ Fit, ▦ Thumbnails, 📖 Two pages, ⓘ About, and ⛶ Full screen at the right end (hold the mouse over a button to see what it does). All buttons fit even in the smallest window (500 × 400); when the window is too narrow, the photo number and zoom next to ⛶ are hidden.
 
 | Action | Touch | Mouse / keyboard |
 |---|---|---|

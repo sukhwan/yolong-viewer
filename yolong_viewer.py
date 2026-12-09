@@ -1218,7 +1218,7 @@ class ImageView(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_AcceptTouchEvents)
         self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        self.setMinimumSize(400, 300)
+        self.setMinimumSize(300, 200)     # (the window has its own, bigger, minimum)
         self.setCursor(Qt.CursorShape.OpenHandCursor)
 
         self.cur = self.prev_e = self.next_e = None
@@ -2005,6 +2005,8 @@ class ImageView(QWidget):
 # Main window
 # --------------------------------------------------------------------------
 SMALL_GLYPHS = {"⟲", "⟳", "⤢", "⛶"}   # toolbar symbols that come out small at the same size
+TOOL_BUTTON_W = 44           # px: all 10 toolbar buttons fit in the smallest window...
+MIN_WINDOW = QSize(500, 400)  # ...the photo number and zoom show only when there is room
 
 
 class AppStyle(QProxyStyle):
@@ -2143,6 +2145,7 @@ class MainWindow(QMainWindow):
             self.restoreGeometry(geo)
         else:
             self.resize(1200, 800)
+        self.setMinimumSize(MIN_WINDOW)
 
         if path:
             QTimer.singleShot(0, lambda: self.open_path(path))
@@ -2192,13 +2195,17 @@ class MainWindow(QMainWindow):
 
         def add_widget(wdg):
             front[0] = tb.insertWidget(front[0], wdg)
+            return front[0]
 
         def button(icon, slot, keys, tip, checkable=False):
             # only the symbol on the button; what it does is in the tooltip
             a = self._action(icon, slot, keys, checkable=checkable, tip=tr(tip), i18n=False)
             add(a)
+            wdg = tb.widgetForAction(a)
             if icon in SMALL_GLYPHS:              # drawn small in their font: as big as
-                tb.widgetForAction(a).setStyleSheet("font-size:28px;")   # the emoji
+                wdg.setStyleSheet("font-size:28px;")   # the emoji
+            wdg.ensurePolished()                  # (the style sheet sets a minimum width)
+            wdg.setFixedWidth(TOOL_BUTTON_W)
             return a
 
         button("📂", self.open_dialog, ["Ctrl+O"], "open_tip")
@@ -2220,12 +2227,12 @@ class MainWindow(QMainWindow):
         self.index_label = QLabel("")
         self.index_label.setStyleSheet("color:#9a9a9a;")
         self.index_label.setContentsMargins(6, 0, 6, 0)
-        add_widget(self.index_label)
+        self._label_acts = [add_widget(self.index_label)]
         self.zoom_label = QLabel("")
         self.zoom_label.setStyleSheet("color:#9a9a9a;")
         self.zoom_label.setMinimumWidth(56)
         self.zoom_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        add_widget(self.zoom_label)
+        self._label_acts.append(add_widget(self.zoom_label))
 
         self.act_fullscreen = button("⛶", self.toggle_fullscreen, ["F11", "F"], "fullscreen_tip")
         for a in tb.actions():
@@ -2952,6 +2959,7 @@ class MainWindow(QMainWindow):
         name = self._unit_name()
         shown = "–".join(str(k + 1) for k in (pages[0], pages[-1])[:len(pages)])
         self.index_label.setText(f"{shown} / {len(self.files)}")
+        self._fit_toolbar()
         self.setWindowTitle(f"{name} - {APP_NAME}")
         self.thumbs.setCurrentRow(self.index)
         item = self.thumbs.item(self.index)
@@ -3182,6 +3190,7 @@ class MainWindow(QMainWindow):
         self.view.set_message(tr("no_photos"))
         self.index_label.setText("")
         self.zoom_label.setText("")
+        self._fit_toolbar()
         self.setWindowTitle(APP_NAME)
         self.stop_slideshow()
         if self.info_dlg is not None:
@@ -3374,6 +3383,25 @@ class MainWindow(QMainWindow):
 
     def _on_zoom(self, pct):
         self.zoom_label.setText(f"{round(pct)}%" if self.files else "")
+        self._fit_toolbar()
+
+    def _fit_toolbar(self):
+        """Photo number and zoom only when the window is wide enough for them as well as
+        all the buttons (a big folder's "1234 / 5000" needs more room)."""
+        tb = getattr(self, "toolbar", None)
+        if tb is None or not hasattr(self, "zoom_label"):
+            return
+        lay = tb.layout()
+        sp, mg = lay.spacing(), lay.contentsMargins()
+        buttons = [w for w in (tb.widgetForAction(a) for a in tb.actions())
+                   if isinstance(w, QToolButton)]
+        need = (mg.left() + mg.right() + sp                       # (+ the gap at the spacer)
+                + sum(b.sizeHint().width() + sp for b in buttons)
+                + sum(lb.sizeHint().width() + sp for lb in (self.index_label, self.zoom_label)))
+        show = self.width() >= need
+        for a in self._label_acts:
+            if a.isVisible() != show:
+                a.setVisible(show)
 
     def _toggle_thumbs(self):
         show = self.act_thumbs.isChecked()
@@ -3392,6 +3420,7 @@ class MainWindow(QMainWindow):
     def resizeEvent(self, e):
         super().resizeEvent(e)
         self._thumb_timer.start()      # a wider strip shows more thumbnails
+        self._fit_toolbar()
 
     def toggle_fullscreen(self):
         if self.isFullScreen():
