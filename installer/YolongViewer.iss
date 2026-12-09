@@ -45,6 +45,25 @@ UsedUserAreasWarning=no
 [Languages]
 Name: "korean"; MessagesFile: "compiler:Languages\Korean.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
+Name: "german"; MessagesFile: "compiler:Languages\German.isl"
+Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
+Name: "french"; MessagesFile: "compiler:Languages\French.isl"
+Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
+Name: "japanese"; MessagesFile: "compiler:Languages\Japanese.isl"
+; not shipped with Inno Setup (only as unofficial translations): used if present. Without
+; them setup runs in English and LangCode() below picks the program language from Windows
+#define HasZhHans FileExists(CompilerPath + "Languages\ChineseSimplified.isl")
+#define HasZhHant FileExists(CompilerPath + "Languages\ChineseTraditional.isl")
+#define HasMn     FileExists(CompilerPath + "Languages\Mongolian.isl")
+#if HasZhHans
+Name: "chinesesimplified"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
+#endif
+#if HasZhHant
+Name: "chinesetraditional"; MessagesFile: "compiler:Languages\ChineseTraditional.isl"
+#endif
+#if HasMn
+Name: "mongolian"; MessagesFile: "compiler:Languages\Mongolian.isl"
+#endif
 
 [CustomMessages]
 korean.AssocTask=사진 파일의 '연결 프로그램' 목록에 {#AppName} 추가
@@ -53,9 +72,47 @@ korean.ImageType=이미지
 english.AssocTask=Add {#AppName} to the "Open with" list for photos
 english.AssocGroup=File association:
 english.ImageType=Image
+german.AssocTask={#AppName} zur Liste „Öffnen mit“ für Fotos hinzufügen
+german.AssocGroup=Dateizuordnung:
+german.ImageType=Bild
+spanish.AssocTask=Añadir {#AppName} a la lista «Abrir con» de las fotos
+spanish.AssocGroup=Asociación de archivos:
+spanish.ImageType=Imagen
+french.AssocTask=Ajouter {#AppName} à la liste « Ouvrir avec » des photos
+french.AssocGroup=Association de fichiers :
+french.ImageType=Image
+russian.AssocTask=Добавить {#AppName} в список «Открыть с помощью» для фото
+russian.AssocGroup=Сопоставление файлов:
+russian.ImageType=Изображение
+japanese.AssocTask=写真の［プログラムから開く］の一覧に {#AppName} を追加
+japanese.AssocGroup=ファイルの関連付け:
+japanese.ImageType=画像
+#if HasZhHans
+chinesesimplified.AssocTask=将 {#AppName} 添加到照片的“打开方式”列表
+chinesesimplified.AssocGroup=文件关联：
+chinesesimplified.ImageType=图像
+chinesesimplified.LangCode=zh-hans
+#endif
+#if HasZhHant
+chinesetraditional.AssocTask=將 {#AppName} 新增至相片的「開啟檔案」清單
+chinesetraditional.AssocGroup=檔案關聯：
+chinesetraditional.ImageType=影像
+chinesetraditional.LangCode=zh-hant
+#endif
+#if HasMn
+mongolian.AssocTask=Зургийн «Нээх программ» жагсаалтад {#AppName}-г нэмэх
+mongolian.AssocGroup=Файлын холбоо:
+mongolian.ImageType=Зураг
+mongolian.LangCode=mn
+#endif
 ; UI language of the program = language chosen in setup (until changed in its menu)
 korean.LangCode=ko
 english.LangCode=en
+german.LangCode=de
+spanish.LangCode=es
+french.LangCode=fr
+russian.LangCode=ru
+japanese.LangCode=ja
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
@@ -70,7 +127,7 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopico
 
 [Registry]
 ; program settings (QSettings): start in the setup language; never overwrite the user's choice
-Root: HKCU; Subkey: "Software\YolongViewer\YolongViewer"; ValueType: string; ValueName: "language"; ValueData: "{cm:LangCode}"; Flags: createvalueifdoesntexist
+Root: HKCU; Subkey: "Software\YolongViewer\YolongViewer"; ValueType: string; ValueName: "language"; ValueData: "{code:LangCode}"; Flags: createvalueifdoesntexist
 ; ProgID used by "Open with" and Default apps
 Root: HKA; Subkey: "Software\Classes\{#ProgId}"; ValueType: string; ValueName: ""; ValueData: "{cm:ImageType} ({#AppName})"; Flags: uninsdeletekey; Tasks: assoc
 Root: HKA; Subkey: "Software\Classes\{#ProgId}\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\{#AppExe},0"; Tasks: assoc
@@ -100,3 +157,26 @@ Type: dirifempty; Name: "{localappdata}\YolongViewer"
 
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
+
+[Code]
+{ Program language to store: the setup language, except when setup ran in English on a
+  Chinese or Mongolian Windows because it has no such translation (see [Languages]) }
+function LangCode(Param: String): String;
+var
+  Id: Integer;
+begin
+  Result := ExpandConstant('{cm:LangCode}');
+  if ActiveLanguage <> 'english' then
+    Exit;
+  Id := GetUILanguage;
+  if (Id and $3FF) = $04 then
+  begin
+    { zh-TW, zh-HK, zh-MO and the neutral zh-Hant: traditional; the others: simplified }
+    if (Id = $0404) or (Id = $0C04) or (Id = $1404) or (Id = $7C04) then
+      Result := 'zh-hant'
+    else
+      Result := 'zh-hans';
+  end
+  else if (Id and $3FF) = $50 then
+    Result := 'mn';
+end;
