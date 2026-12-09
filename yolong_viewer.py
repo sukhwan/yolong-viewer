@@ -351,6 +351,8 @@ TEXT = {
         "For the other licenses see THIRD_PARTY_NOTICES.txt in the program folder."),
     "about_ocr": ("글자 인식(OCR)에는 Tesseract(Apache License 2.0)를 사용합니다.",
                   "Text recognition (OCR) uses Tesseract (Apache License 2.0)."),
+    "ocr_tip": ("글자 인식 (O: 사진 전체, Shift+O: 영역 고르기)",
+                "Recognize text (O: whole photo, Shift+O: pick an area)"),
     "m_ocr": ("글자 인식 (OCR)", "Recognize text (OCR)"),
     "m_ocr_area": ("영역을 골라 글자 인식", "Recognize text in an area"),
     "m_ocr_lang": ("글자 인식 언어", "Text recognition language"),
@@ -2492,7 +2494,7 @@ def icon_glyph(code, fallback):
         if font in families and QFontMetrics(QFont(font)).inFontUcs4(code):
             return chr(code), font
     return fallback, None
-TOOL_BUTTON_W = 40           # px: all 11 toolbar buttons fit in the smallest window...
+TOOL_BUTTON_W = 36           # px: all 12 toolbar buttons fit in the smallest window...
 MIN_WINDOW = QSize(500, 400)  # ...the photo number and zoom show only when there is room
 
 
@@ -2731,6 +2733,17 @@ class MainWindow(QMainWindow):
         self.thumbs.setVisible(self.act_thumbs.isChecked())
         self.act_spread = button((0xE736, "📖"), self._toggle_spread, ["D"], "spread_tip",
                                  checkable=True)
+        # E8AC: an "A" in a box. A tap opens a menu: whole photo or a part of it
+        self.act_ocr = button((0xE8AC, "🔤"), self.ocr_photo, ["O"], "ocr_tip")
+        ocr_menu = QMenu(self)
+        for key, slot in (("m_ocr", self.ocr_photo), ("m_ocr_area", self.ocr_area)):
+            a = ocr_menu.addAction(tr(key), slot)
+            self._tr_reg(a.setText, key)
+        self.act_ocr.setMenu(ocr_menu)
+        ocr_btn = tb.widgetForAction(self.act_ocr)
+        ocr_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        ocr_btn.setStyleSheet(ocr_btn.styleSheet()        # no ▾: the icon stays centred
+                              + " QToolButton::menu-indicator { image: none; width: 0px; }")
         button("ⓘ", self.show_about, ["F1"], "about_tip")
 
         spacer = QWidget()                        # the file name is in the window title
@@ -2767,7 +2780,6 @@ class MainWindow(QMainWindow):
         self._action("Copy", self.copy_photo, ["Ctrl+C"], i18n=False)
         self._action("Rename", self.rename_photo, ["F2"], i18n=False)
         self._action("Show in Explorer", self.show_in_explorer, ["Ctrl+E"], i18n=False)
-        self._action("Recognize text", self.ocr_photo, ["O"], i18n=False)
         self._action("Recognize text in an area", self.ocr_area, ["Shift+O"], i18n=False)
 
     def eventFilter(self, obj, e):
