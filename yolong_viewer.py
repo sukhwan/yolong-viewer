@@ -33,9 +33,9 @@ from PySide6.QtCore import (
     QVariantAnimation, Signal,
 )
 from PySide6.QtGui import (
-    QAction, QActionGroup, QBrush, QColor, QEventPoint, QFont, QFontDatabase, QFontMetrics,
-    QGuiApplication, QIcon, QImage, QImageReader, QInputDevice, QKeySequence, QPainter, QPalette,
-    QPen, QPixmap, QRegion, QTransform,
+    QAction, QActionGroup, QBrush, QColor, QCursor, QEventPoint, QFont, QFontDatabase,
+    QFontMetrics, QGuiApplication, QIcon, QImage, QImageReader, QInputDevice, QKeySequence,
+    QPainter, QPalette, QPen, QPixmap, QRegion, QTransform,
 )
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import (
@@ -1501,6 +1501,7 @@ class ImageView(QWidget):
         self.select_mode = False      # OCR: a drag draws a box instead of moving the photo
         self._sel = None              # (start, end) of the box being drawn
         self._sel_id = None           # the finger drawing it
+        self._sel_hover_y = None      # mouse height while picking: the hint keeps away
 
         self.tap_nav = "off"          # Settings > Tap to turn: "off", "sides" or "image"
         self._hold_pos = None         # long press: where the "lift for the menu" ring is
@@ -2083,6 +2084,8 @@ class ImageView(QWidget):
         self._single_tap_timer.stop()
         self.select_mode = True
         self._sel = self._sel_id = None
+        pos = self.mapFromGlobal(QCursor.pos())
+        self._sel_hover_y = pos.y() if self.rect().contains(pos) else None
         self.setCursor(Qt.CursorShape.CrossCursor)
         self._update_buttons()
         self.update()
@@ -2169,22 +2172,37 @@ class ImageView(QWidget):
             p.setPen(QPen(QColor("white"), 2, Qt.PenStyle.DashLine))
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawRect(box)
-        f = p.font()
+        if self._sel is None:          # the hint goes once the box is being drawn
+            hint, text, flags = self._hint_rect()
+            if self._hint_low():     # pointer up there: hint at the bottom
+                hint.moveBottom(self.height() - 16)
+            p.setFont(self._hint_font())
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(20, 20, 20, 215))
+            p.drawRoundedRect(hint, 8, 8)
+            p.setPen(QColor("white"))
+            p.drawText(hint, flags, text)
+        p.restore()
+
+    def _hint_font(self):
+        f = QFont(self.font())
         f.setPointSize(12)
-        p.setFont(f)
+        return f
+
+    def _hint_rect(self):
+        """(box at the top, text, flags) of the hint shown while picking a part."""
         text = tr("ocr_select_hint")
-        fm = QFontMetrics(f)
+        fm = QFontMetrics(self._hint_font())
         tw = min(fm.horizontalAdvance(text) + 2, self.width() - 64)
         flags = Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap
         th = fm.boundingRect(QRect(0, 0, tw, 1000), flags, text).height()
-        hint = QRectF((self.width() - tw) / 2 - 16, 16, tw + 32, th + 20)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(20, 20, 20, 215))
-        p.drawRoundedRect(hint, 8, 8)
-        p.setPen(QColor("white"))
-        p.drawText(hint, flags, text)
-        p.restore()
+        return QRectF((self.width() - tw) / 2 - 16, 16, tw + 32, th + 20), text, flags
+
+    def _hint_low(self):
+        """Whether the hint goes to the bottom: the mouse is near the top one."""
+        y = self._sel_hover_y
+        return y is not None and y < self._hint_rect()[0].bottom() + 48
 
     def contextMenuEvent(self, e):
         if self.select_mode:
@@ -2312,6 +2330,11 @@ class ImageView(QWidget):
             self.poke_close_button()
         if self.select_mode:
             if not self._from_touch(e):
+                if self._sel is None:          # the hint moves away from the pointer
+                    was = self._hint_low()
+                    self._sel_hover_y = e.position().y()
+                    if self._hint_low() != was:
+                        self.update()
                 self._select_move(e.position())
             return
         if self._mouse_down and not self._from_touch(e):
