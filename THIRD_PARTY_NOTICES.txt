@@ -74,3 +74,26 @@ License: GNU General Public License v2 or later, with the PyInstaller
 bootloader exception, which allows the bootloader to be distributed with
 programs under any license.
 https://github.com/pyinstaller/pyinstaller/blob/develop/COPYING.txt
+
+6. Tesseract OCR  (text recognition, "_internal\tesseract" folder)
+------------------------------------------------------------------
+Copyright (c) Google Inc. and the Tesseract contributors.
+License: Apache License 2.0  licenses/Apache-2.0.txt
+Version 5.4.0.20240606, Windows build by UB Mannheim
+(https://github.com/UB-Mannheim/tesseract), with the tessdata_fast language
+data (https://github.com/tesseract-ocr/tessdata_fast, Apache-2.0).
+Yolong Viewer runs tesseract.exe as a separate program. The files are
+unmodified, except that the debug information was removed from the DLLs.
+
+The folder also contains the libraries tesseract.exe uses, as separate DLLs:
+Leptonica, libarchive, libb2, bzip2, OpenSSL libcrypto, libdeflate, Expat,
+GIFLIB, libjpeg-turbo, LERC, LZ4, XZ Utils, OpenJPEG, libpng, LibTIFF,
+libwebp, Zstandard, zlib, MinGW-w64 winpthreads and the GCC runtime, under
+permissive licenses; GNU libiconv under the LGPL-2.1 (licenses/LGPL-2.1.txt);
+and JBIG-KIT 2.1 (libjbig-0.dll, used by LibTIFF) under the GNU General
+Public License v2 or later (licenses/GPL-2.0.txt). Source code of JBIG-KIT:
+  https://www.cl.cam.ac.uk/~mgk25/jbigkit/
+If you cannot get it from there, open an issue at
+https://github.com/sukhwan/yolong-viewer and a copy will be provided.
+Versions, copyright notices and license texts of every library:
+licenses/Tesseract-LICENSES_bundled.txt
