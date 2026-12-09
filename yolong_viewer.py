@@ -2183,11 +2183,11 @@ class MainWindow(QMainWindow):
         self.act_thumbs.setChecked(self.settings.value("thumbs", True, type=bool))
         self.thumbs.setVisible(self.act_thumbs.isChecked())
         tb.addAction(self.act_thumbs)
-        tb.addAction(self._action(tr("fullscreen"), self.toggle_fullscreen, ["F11", "F"],
-                                  tip=tr("fullscreen_tip")))
         self.act_spread = self._action(tr("spread"), self._toggle_spread, ["D"], checkable=True,
                                        tip=tr("spread_tip"))
         tb.addAction(self.act_spread)
+        tb.addAction(self._action(tr("fullscreen"), self.toggle_fullscreen, ["F11", "F"],
+                                  tip=tr("fullscreen_tip")))
         tb.addAction(self._action("ⓘ", self.show_about, ["F1"], tip=tr("about_tip")))
         for a in tb.actions():                   # (clicks just after the bars come back)
             wdg = tb.widgetForAction(a)
