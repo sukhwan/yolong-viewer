@@ -1349,8 +1349,12 @@ class ImageView(QWidget):
         if zoomed and self.scale > self.fit_scale():   # (a bigger window may fit it whole)
             self.pan = self._clamp_pan(self.pan, self.scale)
         else:
-            self.scale = self.fit_scale()
+            s = self.fit_scale()
+            changed = s != self.scale
+            self.scale = s
             self.pan = QPointF()
+            if changed and self.cur is not None and self.cur.ok:
+                self._emit_zoom()          # the zoom % in the toolbar follows the window size
         super().resizeEvent(e)
 
     # ---- content ------------------------------------------------------
