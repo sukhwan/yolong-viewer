@@ -30,9 +30,9 @@ from PySide6.QtCore import (
     QPoint, QProcess, QSize, QStandardPaths, QSizeF, Qt, QThreadPool, QTimer, QVariantAnimation, Signal,
 )
 from PySide6.QtGui import (
-    QAction, QActionGroup, QBrush, QColor, QEventPoint, QFont, QFontDatabase, QGuiApplication, QIcon, QImage,
-    QImageReader, QInputDevice, QKeySequence, QPainter, QPalette, QPen, QPixmap, QRegion,
-    QTransform,
+    QAction, QActionGroup, QBrush, QColor, QEventPoint, QFont, QFontDatabase, QFontMetrics,
+    QGuiApplication, QIcon, QImage, QImageReader, QInputDevice, QKeySequence, QPainter, QPalette,
+    QPen, QPixmap, QRegion, QTransform,
 )
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import (
@@ -2011,14 +2011,17 @@ class ImageView(QWidget):
 SMALL_GLYPHS = {"⟲", "⟳", "⤢", "⛶"}   # toolbar symbols that come out small at the same size
 
 
-def trash_icon():
-    """(text, font) of the toolbar's delete button: the outline trash can of Windows 11
-    (Segoe Fluent Icons), of Windows 10 (Segoe MDL2 Assets), else the 🗑 emoji."""
+ICON_FONTS = ("Segoe Fluent Icons", "Segoe MDL2 Assets")   # Windows 11, Windows 10
+
+
+def icon_glyph(code, fallback):
+    """(text, font) for a toolbar button: the outline icon `code` from the Windows icon
+    font, or `fallback` (an emoji / symbol in the normal font) where there is none."""
     families = QFontDatabase.families()
-    for font in ("Segoe Fluent Icons", "Segoe MDL2 Assets"):
-        if font in families:
-            return "", font             # "Delete" in both fonts
-    return "🗑", None
+    for font in ICON_FONTS:
+        if font in families and QFontMetrics(QFont(font)).inFontUcs4(code):
+            return chr(code), font
+    return fallback, None
 TOOL_BUTTON_W = 44           # px: all 10 toolbar buttons fit in the smallest window...
 MIN_WINDOW = QSize(500, 400)  # ...the photo number and zoom show only when there is room
 
@@ -2211,8 +2214,11 @@ class MainWindow(QMainWindow):
             front[0] = tb.insertWidget(front[0], wdg)
             return front[0]
 
-        def button(icon, slot, keys, tip, checkable=False, font=None):
+        def button(icon, slot, keys, tip, checkable=False):
             # only the symbol on the button; what it does is in the tooltip
+            font = None
+            if isinstance(icon, tuple):           # (code, fallback): Windows icon font
+                icon, font = icon_glyph(*icon)
             a = self._action(icon, slot, keys, checkable=checkable, tip=tr(tip), i18n=False)
             add(a)
             wdg = tb.widgetForAction(a)
@@ -2225,17 +2231,20 @@ class MainWindow(QMainWindow):
             wdg.setFixedWidth(TOOL_BUTTON_W)
             return a
 
-        button("📂", self.open_dialog, ["Ctrl+O"], "open_tip")
-        button("🖨", self.print_photo, ["Ctrl+P"], "print_tip")
-        trash, trash_font = trash_icon()
-        self.act_delete = button(trash, self.delete_photo, ["Delete"], "delete_tip", font=trash_font)
+        # Windows icon font codes: E838 open folder, E749 printer, E74D trash can,
+        # E8A9 four squares, E736 open book
+        button((0xE838, "📂"), self.open_dialog, ["Ctrl+O"], "open_tip")
+        button((0xE749, "🖨"), self.print_photo, ["Ctrl+P"], "print_tip")
+        self.act_delete = button((0xE74D, "🗑"), self.delete_photo, ["Delete"], "delete_tip")
         self.act_rotate_left = button("⟲", self.rotate_left, ["L", "Shift+R"], "rotate_left_tip")
         self.act_rotate = button("⟳", self.rotate, ["R"], "rotate_tip")
         button("⤢", lambda: self.view.fit(True), ["0"], "fit_tip")
-        self.act_thumbs = button("▦", self._toggle_thumbs, ["T"], "thumbs_tip", checkable=True)
+        self.act_thumbs = button((0xE8A9, "▦"), self._toggle_thumbs, ["T"], "thumbs_tip",
+                                 checkable=True)
         self.act_thumbs.setChecked(self.settings.value("thumbs", True, type=bool))
         self.thumbs.setVisible(self.act_thumbs.isChecked())
-        self.act_spread = button("📖", self._toggle_spread, ["D"], "spread_tip", checkable=True)
+        self.act_spread = button((0xE736, "📖"), self._toggle_spread, ["D"], "spread_tip",
+                                 checkable=True)
         button("ⓘ", self.show_about, ["F1"], "about_tip")
 
         spacer = QWidget()                        # the file name is in the window title
