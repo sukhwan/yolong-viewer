@@ -30,7 +30,7 @@ from PySide6.QtCore import (
     QPoint, QProcess, QSize, QStandardPaths, QSizeF, Qt, QThreadPool, QTimer, QVariantAnimation, Signal,
 )
 from PySide6.QtGui import (
-    QAction, QActionGroup, QBrush, QColor, QEventPoint, QFont, QGuiApplication, QIcon, QImage,
+    QAction, QActionGroup, QBrush, QColor, QEventPoint, QFont, QFontDatabase, QGuiApplication, QIcon, QImage,
     QImageReader, QInputDevice, QKeySequence, QPainter, QPalette, QPen, QPixmap, QRegion,
     QTransform,
 )
@@ -2009,6 +2009,16 @@ class ImageView(QWidget):
 # Main window
 # --------------------------------------------------------------------------
 SMALL_GLYPHS = {"⟲", "⟳", "⤢", "⛶"}   # toolbar symbols that come out small at the same size
+
+
+def trash_icon():
+    """(text, font) of the toolbar's delete button: the outline trash can of Windows 11
+    (Segoe Fluent Icons), of Windows 10 (Segoe MDL2 Assets), else the 🗑 emoji."""
+    families = QFontDatabase.families()
+    for font in ("Segoe Fluent Icons", "Segoe MDL2 Assets"):
+        if font in families:
+            return "", font             # "Delete" in both fonts
+    return "🗑", None
 TOOL_BUTTON_W = 44           # px: all 10 toolbar buttons fit in the smallest window...
 MIN_WINDOW = QSize(500, 400)  # ...the photo number and zoom show only when there is room
 
@@ -2201,13 +2211,15 @@ class MainWindow(QMainWindow):
             front[0] = tb.insertWidget(front[0], wdg)
             return front[0]
 
-        def button(icon, slot, keys, tip, checkable=False):
+        def button(icon, slot, keys, tip, checkable=False, font=None):
             # only the symbol on the button; what it does is in the tooltip
             a = self._action(icon, slot, keys, checkable=checkable, tip=tr(tip), i18n=False)
             add(a)
             wdg = tb.widgetForAction(a)
-            if icon in SMALL_GLYPHS:              # drawn small in their font: as big as the
-                # emoji. Only the button: a bare "font-size" also made its tooltip big
+            # (style only the button: a bare "font-size" also made its tooltip big)
+            if font:                              # a Windows icon font
+                wdg.setStyleSheet(f'QToolButton {{ font-family:"{font}"; font-size:22px; }}')
+            elif icon in SMALL_GLYPHS:            # drawn small in their font: as big as the emoji
                 wdg.setStyleSheet("QToolButton { font-size:28px; }")
             wdg.ensurePolished()                  # (the style sheet sets a minimum width)
             wdg.setFixedWidth(TOOL_BUTTON_W)
@@ -2215,7 +2227,8 @@ class MainWindow(QMainWindow):
 
         button("📂", self.open_dialog, ["Ctrl+O"], "open_tip")
         button("🖨", self.print_photo, ["Ctrl+P"], "print_tip")
-        self.act_delete = button("🗑", self.delete_photo, ["Delete"], "delete_tip")
+        trash, trash_font = trash_icon()
+        self.act_delete = button(trash, self.delete_photo, ["Delete"], "delete_tip", font=trash_font)
         self.act_rotate_left = button("⟲", self.rotate_left, ["L", "Shift+R"], "rotate_left_tip")
         self.act_rotate = button("⟳", self.rotate, ["R"], "rotate_tip")
         button("⤢", lambda: self.view.fit(True), ["0"], "fit_tip")
