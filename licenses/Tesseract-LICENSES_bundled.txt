@@ -3,8 +3,9 @@ Tesseract OCR and the libraries it uses
 
 The "tesseract" folder of Yolong Viewer (_internal\tesseract) holds Tesseract OCR from the
 UB Mannheim Windows build (https://github.com/UB-Mannheim/tesseract), unmodified except that the
-debug information was removed from the DLLs, and the tessdata_fast language data. Yolong Viewer
-runs tesseract.exe as a separate program. Each component is under its own license:
+debug information was removed from the DLLs, and the tessdata_fast English data (the program
+downloads other languages from the same tessdata_fast commit when they are needed). Yolong
+Viewer runs tesseract.exe as a separate program. Each component is under its own license:
 
 ------------------------------------------------------------------------------
 Tesseract OCR 5.4.0.20240606 (UB Mannheim Windows build)

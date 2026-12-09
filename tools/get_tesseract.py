@@ -5,7 +5,8 @@ Usage: python tools/get_tesseract.py [folder]      (default: tesseract next to t
 Downloads the UB Mannheim Windows build (checked with SHA256), unpacks it with 7-Zip without
 installing it, keeps only tesseract.exe and the DLLs it loads, removes their debug information
 with strip (libtesseract alone shrinks from 97 MB to 3 MB; without strip a warning is printed,
-on CI an error), and downloads the tessdata_fast data of the program's 10 languages.
+on CI an error), and downloads the tessdata_fast English data (the program downloads other
+languages itself when they are needed; Windows OCR reads most of them anyway).
 A folder that is already complete is left alone. Needs 7-Zip (7z.exe).
 """
 import hashlib
@@ -15,6 +16,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -24,17 +26,8 @@ SETUP_URL = ("https://github.com/UB-Mannheim/tesseract/releases/download/"
 SETUP_SHA256 = "c885fff6998e0608ba4bb8ab51436e1c6775c2bafc2559a19b423e18678b60c9"
 TESSDATA_COMMIT = "87416418657359cb625c412a48b6e1d6d41c29bd"   # tessdata_fast, 2024-08-01
 TESSDATA_URL = f"https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/{TESSDATA_COMMIT}/"
-TESSDATA = {   # the program's languages (OCR_LANGS in yolong_viewer.py)
-    "kor": "6b85e11d9bbf07863b97b3523b1b112844c43e713df8b66418a081fd1060b3b2",
+TESSDATA = {   # English only: other languages are downloaded by the program when needed
     "eng": "7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2",
-    "deu": "19d219bbb6672c869d20a9636c6816a81eb9a71796cb93ebe0cb1530e2cdb22d",
-    "fra": "ced037562e8c80c13122dece28dd477d399af80911a28791a66a63ac1e3445ca",
-    "spa": "6f2e04d02774a18f01bed44b1111f2cd7f3ba7ac9dc4373cd3f898a40ea6b464",
-    "rus": "e16e5e036cce1d9ec2b00063cf8b54472625b9e14d893a169e2b0dedeb4df225",
-    "mon": "a151a3806d61ac43619cd383896d551ba5c3b07388ffec6fc83c8c604d677570",
-    "jpn": "1f5de9236d2e85f5fdf4b3c500f2d4926f8d9449f28f5394472d9e8d83b91b4d",
-    "chi_sim": "a5fcb6f0db1e1d6d8522f39db4e848f05984669172e584e8d76b6b3141e1f730",
-    "chi_tra": "529c5b5797d64b126065cd55f2bb4c7fd7b15790798091b1ff259941a829330b",
 }
 STAMP = "yolong-tesseract.txt"     # written last: the folder is complete
 
@@ -107,7 +100,7 @@ def complete(dest):
     if not os.path.isfile(stamp):
         return False
     lines = open(stamp, encoding="utf-8").read().split()
-    return (lines[:1] == [VERSION] and lines[1:2] == [TESSDATA_COMMIT]
+    return (lines[:3] == [VERSION, TESSDATA_COMMIT, ",".join(TESSDATA)]
             and all(os.path.isfile(os.path.join(dest, "tessdata", f"{l}.traineddata")) for l in TESSDATA)
             and os.path.isfile(os.path.join(dest, "tesseract.exe")))
 
@@ -164,10 +157,18 @@ def main():
     if out.returncode != 0 or not set(TESSDATA) <= langs:
         fail(f"tesseract.exe does not run:\n{out.stdout}{out.stderr}")
     with open(os.path.join(new, STAMP), "w", encoding="utf-8") as f:
-        f.write(f"{VERSION}\n{TESSDATA_COMMIT}\n")
+        f.write(f"{VERSION}\n{TESSDATA_COMMIT}\n{','.join(TESSDATA)}\n")
 
-    shutil.rmtree(dest, ignore_errors=True)
-    os.replace(new, dest)
+    if os.path.exists(dest):
+        shutil.rmtree(dest)
+    for attempt in range(20):        # (Windows may still hold the deleted folder for a moment)
+        try:
+            os.replace(new, dest)
+            break
+        except PermissionError:
+            if attempt == 19:
+                raise
+            time.sleep(0.5)
     size = sum(os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(dest) for f in fs)
     print(f"get_tesseract: {len(files)} program files + {len(TESSDATA)} languages, "
           f"{size / 1048576:.0f} MB -> {dest}")
