@@ -2206,8 +2206,9 @@ class MainWindow(QMainWindow):
             a = self._action(icon, slot, keys, checkable=checkable, tip=tr(tip), i18n=False)
             add(a)
             wdg = tb.widgetForAction(a)
-            if icon in SMALL_GLYPHS:              # drawn small in their font: as big as
-                wdg.setStyleSheet("font-size:28px;")   # the emoji
+            if icon in SMALL_GLYPHS:              # drawn small in their font: as big as the
+                # emoji. Only the button: a bare "font-size" also made its tooltip big
+                wdg.setStyleSheet("QToolButton { font-size:28px; }")
             wdg.ensurePolished()                  # (the style sheet sets a minimum width)
             wdg.setFixedWidth(TOOL_BUTTON_W)
             return a
