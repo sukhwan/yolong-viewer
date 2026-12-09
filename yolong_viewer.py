@@ -2014,15 +2014,15 @@ class ImageView(QWidget):
 # Main window
 # --------------------------------------------------------------------------
 class AppStyle(QProxyStyle):
-    """Fusion, with the toolbar's » button (buttons that don't fit a narrow window are
-    behind it) wide enough to touch and a light » on the dark toolbar (Fusion's was
+    """Fusion, with the toolbar's « / » button (buttons that don't fit a narrow window are
+    behind it) wide enough to touch and drawn light on the dark toolbar (Fusion's was
     12 px wide, left no room for its arrow and drew it dark). Set on the application,
     which owns it (a style owned by a widget crashed when Python quit)."""
     EXT_WIDTH = 40
 
     def __init__(self):
         super().__init__("Fusion")
-        self._icon = None
+        self._icons = {}
 
     def pixelMetric(self, metric, opt=None, widget=None):
         if metric == QStyle.PixelMetric.PM_ToolBarExtensionExtent:
@@ -2031,18 +2031,21 @@ class AppStyle(QProxyStyle):
 
     def standardIcon(self, sp, opt=None, widget=None):
         if sp == QStyle.StandardPixmap.SP_ToolBarHorizontalExtensionButton:
-            if self._icon is None:
+            # « when the toolbar is laid out right to left (hidden buttons on the left)
+            rtl = widget is not None and widget.layoutDirection() == Qt.LayoutDirection.RightToLeft
+            if rtl not in self._icons:
                 pm = QPixmap(48, 48)
                 pm.fill(Qt.GlobalColor.transparent)
                 p = QPainter(pm)
                 p.setRenderHint(QPainter.RenderHint.Antialiasing)
                 p.setPen(QPen(QColor("#dddddd"), 5, Qt.PenStyle.SolidLine,
                               Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
-                for x in (12, 26):         # two chevrons: »
-                    p.drawPolyline([QPointF(x, 12), QPointF(x + 10, 24), QPointF(x, 36)])
+                for x in (12, 26):         # two chevrons: » (mirrored: «)
+                    pts = [QPointF(x, 12), QPointF(x + 10, 24), QPointF(x, 36)]
+                    p.drawPolyline([QPointF(48 - q.x(), q.y()) for q in pts] if rtl else pts)
                 p.end()
-                self._icon = QIcon(pm)
-            return self._icon
+                self._icons[rtl] = QIcon(pm)
+            return self._icons[rtl]
         return super().standardIcon(sp, opt, widget)
 
 
@@ -2183,49 +2186,62 @@ class MainWindow(QMainWindow):
         tb.setContextMenuPolicy(Qt.ContextMenuPolicy.PreventContextMenu)
         self.addToolBar(Qt.ToolBarArea.TopToolBarArea, tb)
         self.toolbar = tb
+        # Laid out right to left with the buttons added in reverse, so they show in the
+        # order written below but a narrow window hides them from the LEFT end: ⓘ and
+        # full screen always stay, the « button for the hidden ones is on the left.
+        tb.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        front = [None]                            # each new item goes before the others
 
-        tb.addAction(self._action(tr("open"), self.open_dialog, ["Ctrl+O"], tip=tr("open_tip")))
-        tb.addAction(self._action(tr("print"), self.print_photo, ["Ctrl+P"], tip=tr("print_tip")))
+        def add(a):
+            tb.insertAction(front[0], a)
+            front[0] = a
+
+        def add_widget(wdg):
+            front[0] = tb.insertWidget(front[0], wdg)
+
+        add(self._action(tr("open"), self.open_dialog, ["Ctrl+O"], tip=tr("open_tip")))
+        add(self._action(tr("print"), self.print_photo, ["Ctrl+P"], tip=tr("print_tip")))
 
         spacer = QWidget()                        # the file name is in the window title
         spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-        tb.addWidget(spacer)
+        add_widget(spacer)
 
         self.index_label = QLabel("")
         self.index_label.setStyleSheet("color:#9a9a9a;")
         self.index_label.setContentsMargins(6, 0, 6, 0)
-        tb.addWidget(self.index_label)
+        add_widget(self.index_label)
         self.zoom_label = QLabel("")
         self.zoom_label.setStyleSheet("color:#9a9a9a;")
         self.zoom_label.setMinimumWidth(56)
         self.zoom_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        tb.addWidget(self.zoom_label)
+        add_widget(self.zoom_label)
 
         self.act_rotate_left = self._action(tr("rotate_left"), self.rotate_left, ["L", "Shift+R"],
                                             tip=tr("rotate_left_tip"))
-        tb.addAction(self.act_rotate_left)
+        add(self.act_rotate_left)
         self.act_rotate = self._action(tr("rotate"), self.rotate, ["R"], tip=tr("rotate_tip"))
-        tb.addAction(self.act_rotate)
+        add(self.act_rotate)
         self.act_delete = self._action(tr("delete"), self.delete_photo, ["Delete"],
                                        tip=tr("delete_tip"))
-        tb.addAction(self.act_delete)
-        tb.addAction(self._action(tr("fit"), lambda: self.view.fit(True), ["0"],
+        add(self.act_delete)
+        add(self._action(tr("fit"), lambda: self.view.fit(True), ["0"],
                                   tip=tr("fit_tip")))
         self.act_thumbs = self._action(tr("thumbs"), self._toggle_thumbs, ["T"], checkable=True,
                                        tip=tr("thumbs_tip"))
         self.act_thumbs.setChecked(self.settings.value("thumbs", True, type=bool))
         self.thumbs.setVisible(self.act_thumbs.isChecked())
-        tb.addAction(self.act_thumbs)
+        add(self.act_thumbs)
         self.act_spread = self._action(tr("spread"), self._toggle_spread, ["D"], checkable=True,
                                        tip=tr("spread_tip"))
-        tb.addAction(self.act_spread)
-        tb.addAction(self._action(tr("fullscreen"), self.toggle_fullscreen, ["F11", "F"],
+        add(self.act_spread)
+        add(self._action(tr("fullscreen"), self.toggle_fullscreen, ["F11", "F"],
                                   tip=tr("fullscreen_tip")))
-        tb.addAction(self._action("ⓘ", self.show_about, ["F1"], tip=tr("about_tip")))
-        for a in tb.actions():                   # (clicks just after the bars come back)
+        add(self._action("ⓘ", self.show_about, ["F1"], tip=tr("about_tip")))
+        for a in tb.actions():
             wdg = tb.widgetForAction(a)
             if wdg is not None:
-                wdg.installEventFilter(self)
+                wdg.setLayoutDirection(Qt.LayoutDirection.LeftToRight)   # "⟲ Left", not "Left ⟲"
+                wdg.installEventFilter(self)     # (clicks just after the bars come back)
 
     def _build_shortcuts(self):
         self._action("Previous", lambda: self.view.step_nav(-1), ["Left", "PgUp", "Backspace"], i18n=False)
