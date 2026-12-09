@@ -153,6 +153,8 @@ Root: HKA; Subkey: "{#CapKey}\FileAssociations"; ValueType: string; ValueName: "
 [UninstallDelete]
 ; copy made by "Set as desktop background" (Windows keeps its own copy of the wallpaper)
 Type: files; Name: "{localappdata}\YolongViewer\wallpaper.jpg"
+; text recognition language data downloaded when first needed (Mongolian, ...)
+Type: filesandordirs; Name: "{localappdata}\YolongViewer\tessdata"
 Type: dirifempty; Name: "{localappdata}\YolongViewer"
 
 [Run]
