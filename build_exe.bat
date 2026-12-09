@@ -14,6 +14,7 @@ python -m PyInstaller --noconfirm --clean --windowed --onedir ^
   --name YolongViewer ^
   --icon assets\yolong.ico ^
   --add-data "assets\yolong.ico;assets" ^
+  --add-data "assets\brand\yolong_icon_1024.png;assets\brand" ^
   --add-data "tesseract;tesseract" ^
   --exclude-module PySide6.QtWebEngineCore ^
   --exclude-module PySide6.QtWebEngineWidgets ^

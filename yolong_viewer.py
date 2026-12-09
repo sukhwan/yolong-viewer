@@ -54,6 +54,8 @@ HOMEPAGE = "https://github.com/sukhwan/yolong-viewer"
 # assets/ sits next to this file, or inside PyInstaller's _internal folder
 BASE_DIR = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
 ICON_PATH = os.path.join(BASE_DIR, "assets", "yolong.ico")
+# the Yolong character in the About box (the same picture as Yolong PDF Reader's)
+BRAND_IMAGE = os.path.join(BASE_DIR, "assets", "brand", "yolong_icon_1024.png")
 TITLE_BAR_COLOR = QColor("#232323")    # same as the toolbar -> one dark top area
 TITLE_TEXT_COLOR = QColor("#EDEDED")
 
@@ -4454,7 +4456,16 @@ class MainWindow(QMainWindow):
         from PySide6.QtCore import qVersion
         box = QMessageBox(self)
         box.setWindowTitle(tr("about_title", app=APP_NAME))
-        box.setIconPixmap(self.windowIcon().pixmap(64, 64))
+        pix = QPixmap(BRAND_IMAGE)
+        if pix.isNull():
+            box.setIconPixmap(self.windowIcon().pixmap(64, 64))
+        else:                                # 128 px, sharp on high-DPI screens
+            ratio = self.devicePixelRatioF()
+            pix = pix.scaled(round(128 * ratio), round(128 * ratio),
+                             Qt.AspectRatioMode.KeepAspectRatio,
+                             Qt.TransformationMode.SmoothTransformation)
+            pix.setDevicePixelRatio(ratio)
+            box.setIconPixmap(pix)
         box.setTextFormat(Qt.TextFormat.RichText)
         html = (
             f"<h3>{APP_NAME} {__version__}</h3>"
