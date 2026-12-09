@@ -37,8 +37,8 @@ from PySide6.QtGui import (
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import (
     QApplication, QDialog, QDialogButtonBox, QFileDialog, QInputDialog, QLineEdit, QLabel, QListView, QListWidget,
-    QListWidgetItem, QMainWindow, QMenu, QMessageBox, QProgressDialog, QScroller, QSizePolicy,
-    QTextBrowser, QToolBar, QToolButton, QVBoxLayout, QWidget,
+    QListWidgetItem, QMainWindow, QMenu, QMessageBox, QProgressDialog, QProxyStyle, QScroller,
+    QSizePolicy, QStyle, QTextBrowser, QToolBar, QToolButton, QVBoxLayout, QWidget,
 )
 
 from yolong_i18n import LANGUAGES, TRANSLATIONS
@@ -2013,6 +2013,39 @@ class ImageView(QWidget):
 # --------------------------------------------------------------------------
 # Main window
 # --------------------------------------------------------------------------
+class AppStyle(QProxyStyle):
+    """Fusion, with the toolbar's » button (buttons that don't fit a narrow window are
+    behind it) wide enough to touch and a light » on the dark toolbar (Fusion's was
+    12 px wide, left no room for its arrow and drew it dark). Set on the application,
+    which owns it (a style owned by a widget crashed when Python quit)."""
+    EXT_WIDTH = 40
+
+    def __init__(self):
+        super().__init__("Fusion")
+        self._icon = None
+
+    def pixelMetric(self, metric, opt=None, widget=None):
+        if metric == QStyle.PixelMetric.PM_ToolBarExtensionExtent:
+            return self.EXT_WIDTH
+        return super().pixelMetric(metric, opt, widget)
+
+    def standardIcon(self, sp, opt=None, widget=None):
+        if sp == QStyle.StandardPixmap.SP_ToolBarHorizontalExtensionButton:
+            if self._icon is None:
+                pm = QPixmap(48, 48)
+                pm.fill(Qt.GlobalColor.transparent)
+                p = QPainter(pm)
+                p.setRenderHint(QPainter.RenderHint.Antialiasing)
+                p.setPen(QPen(QColor("#dddddd"), 5, Qt.PenStyle.SolidLine,
+                              Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+                for x in (12, 26):         # two chevrons: »
+                    p.drawPolyline([QPointF(x, 12), QPointF(x + 10, 24), QPointF(x, 36)])
+                p.end()
+                self._icon = QIcon(pm)
+            return self._icon
+        return super().standardIcon(sp, opt, widget)
+
+
 class MainWindow(QMainWindow):
     def __init__(self, path=None):
         super().__init__()
@@ -3628,6 +3661,7 @@ QToolBar QToolButton { color:#dddddd; padding:6px 12px; min-height:30px; border-
 QToolBar QToolButton:hover { background:#333333; }
 QToolBar QToolButton:checked { background:#3a3a3a; }
 QToolBar QToolButton:disabled { color:#666666; }
+QToolBar QToolButton#qt_toolbar_ext_button { padding:0px; }
 QToolBar QLabel { font-size:14px; }
 QListWidget { background:#232323; border:none; border-top:1px solid #333; }
 QListWidget::item { border:2px solid transparent; border-radius:4px; }
@@ -3654,7 +3688,7 @@ def main():
     app.setOrganizationName(ORG_NAME)
     if os.path.exists(ICON_PATH):
         app.setWindowIcon(QIcon(ICON_PATH))
-    app.setStyle("Fusion")
+    app.setStyle(AppStyle())
     app.setPalette(dark_palette())
     app.setStyleSheet(STYLE)
     QImageReader.setAllocationLimit(1024)   # MB, allow very large photos
