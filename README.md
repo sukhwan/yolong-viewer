@@ -19,6 +19,8 @@ The program speaks Korean, English, German, Spanish, French, Mongolian, Russian,
 
 ## Controls
 
+The toolbar shows only symbols: 📂 Open, 🖨 Print, 🗑 Delete, ⟲ / ⟳ Rotate, ⤢ Fit, ▦ Thumbnails, 📖 Two pages, ⓘ About, and ⛶ Full screen at the right end (hold the mouse over a button to see what it does). In a narrow window the buttons on the left move behind « at the left end.
+
 | Action | Touch | Mouse / keyboard |
 |---|---|---|
 | Next / previous photo (only a swipe or drag slides; keys, arrow buttons and the wheel switch at once) | Swipe left or right (over 20% of the width, or a quick flick) | Drag left/right, ← →, PgUp/PgDn, Space/Backspace, arrow buttons, mouse back / forward side buttons |
@@ -28,15 +30,15 @@ The program speaks Korean, English, German, Spanish, French, Mongolian, Russian,
 | Move around a zoomed photo | Drag with one finger | Drag |
 | Zoom ↔ fit to window | Double tap (with Tap to turn: in the middle third, or beside the photo) | Double click (likewise), 0 (fit) |
 | Small photos: actual size or enlarged to fit the window | Menu > Settings > Small photos | Right click > Settings > Small photos |
-| Rotate 90° right / left (on screen only; turn on **Settings > Save to the file right away when rotating** to also save it to the file) | ⟲ Left / ⟳ Right, Menu > Rotate 90° left / right | R (right), L or Shift+R (left) |
+| Rotate 90° right / left (on screen only; turn on **Settings > Save to the file right away when rotating** to also save it to the file) | ⟲ / ⟳ in the toolbar, Menu > Rotate 90° left / right | R (right), L or Shift+R (left) |
 | Save the rotation to the file (JPEG: lossless, only the EXIF orientation changes; PNG / BMP: rewritten) | Menu > Save rotation to file | Right click > Save rotation to file |
-| Full screen | ⛶ Full screen; in full screen a single tap (with Tap to turn: in the middle third, or beside the photo) shows/hides the toolbar. To leave: tap the ✕ in the top right corner (it shows for a few seconds whenever you touch the screen), or touch and hold > Leave full screen | F11 / F, Esc to leave |
-| Thumbnail strip | ▦ Thumbnails; scroll the strip with your finger | T |
+| Full screen | ⛶ at the right end of the toolbar; in full screen a single tap (with Tap to turn: in the middle third, or beside the photo) shows/hides the toolbar. To leave: tap the ✕ in the top right corner (it shows for a few seconds whenever you touch the screen), or touch and hold > Leave full screen | F11 / F, Esc to leave |
+| Thumbnail strip | ▦; scroll the strip with your finger | T |
 | Background: dark gray, black, gray, white, or a checkerboard under transparent images | Menu > Settings > Background | Right click > Settings > Background |
 | First / last photo | | Home / End |
 | Sort by name, date modified, date taken (EXIF) or file size, ascending or descending | Menu > Settings > Sort by | Right click > Settings > Sort by |
 | Go from the last photo to the first (and back) | Turn on **Settings > Wrap around** in the menu, then swipe as usual | ← → as usual |
-| Two pages side by side, like an open book (scanned books; off by default; the first page can stay alone as the cover; rotate, rename and delete are off while two pages are shown) | 📖 2 pages (turns on the kind chosen last in Menu > Settings > Two pages side by side) | D, or right click > Settings > Two pages side by side |
+| Two pages side by side, like an open book (scanned books; off by default; the first page can stay alone as the cover; rotate, rename and delete are off while two pages are shown) | 📖 (turns on the kind chosen last in Menu > Settings > Two pages side by side) | D, or right click > Settings > Two pages side by side |
 | Show the file name and shooting info (date, camera, exposure, aperture, ISO, focal length) on the photo (off by default) | Menu > Settings > Show file name and shooting info on the photo | Right click > Settings > Show file name and shooting info on the photo |
 | Include photos in subfolders (off by default; hidden and system folders are skipped, a long search can be cancelled) | Menu > Settings > Include photos in subfolders | Right click > Settings > Include photos in subfolders |
 | Open photos in the window already open instead of a new window (off by default) | Menu > Settings > Open photos in the window already open | Right click > Settings > Open photos in the window already open |
@@ -44,8 +46,8 @@ The program speaks Korean, English, German, Spanish, French, Mongolian, Russian,
 | Copy to clipboard (as shown, rotation included) | Menu > Copy to clipboard | Ctrl+C |
 | Show the file in File Explorer | Menu > Show in File Explorer | Ctrl+E |
 | Set as desktop background (as shown, any format) | Menu > Set as desktop background | Right click > Set as desktop background |
-| Print (as shown, rotation included, fitted to the page) | 🖨 Print | Ctrl+P |
-| Delete (moves the photo to the Recycle Bin; turn off **Settings > Ask before deleting** in the menu to skip the question) | 🗑 Delete | Delete, then Enter |
+| Print (as shown, rotation included, fitted to the page) | 🖨 | Ctrl+P |
+| Delete (moves the photo to the Recycle Bin; turn off **Settings > Ask before deleting** in the menu to skip the question) | 🗑 | Delete, then Enter |
 | About | ⓘ | F1 |
 | Slideshow (full screen, the screen stays on; interval, in order / random, repeat and slide / fade transition in the menu) | Menu > Slideshow | F5, Esc to stop |
 | File info / EXIF (camera, exposure, GPS, ...; follows the photo you are viewing) | Menu > File info / EXIF | I |

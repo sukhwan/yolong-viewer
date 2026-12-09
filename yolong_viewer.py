@@ -178,25 +178,16 @@ TEXT = {
     "loading": ("불러오는 중…", "Loading…"),
     "cannot_open": ("이 파일을 열 수 없습니다", "This file can't be opened"),
     "toolbar": ("도구 모음", "Toolbar"),
-    "open": ("📂 열기", "📂 Open"),
     "open_tip": ("열기 (Ctrl+O)", "Open (Ctrl+O)"),
-    "rotate_left": ("⟲ 왼쪽", "⟲ Left"),
     "rotate_left_tip": ("왼쪽으로 90° 회전 (L)", "Rotate 90° counterclockwise (L)"),
-    "rotate": ("⟳ 오른쪽", "⟳ Right"),
     "rotate_tip": ("오른쪽으로 90° 회전 (R)", "Rotate 90° clockwise (R)"),
-    "fit": ("⤢ 맞춤", "⤢ Fit"),
     "fit_tip": ("화면에 맞추기 (0)", "Fit to window (0)"),
-    "thumbs": ("▦ 썸네일", "▦ Thumbnails"),
     "thumbs_tip": ("썸네일 줄 보이기/숨기기 (T)", "Show/hide thumbnails (T)"),
-    "fullscreen": ("⛶ 전체 화면", "⛶ Full screen"),
     "fullscreen_tip": ("전체 화면 (F11)", "Full screen (F11)"),
-    "spread": ("📖 2장씩", "📖 2 pages"),
     "spread_tip": ("2장씩 보기 켜기/끄기 (D)", "Two pages side by side on/off (D)"),
     "about_tip": ("정보 (F1)", "About (F1)"),
-    "print": ("🖨 인쇄", "🖨 Print"),
     "print_tip": ("인쇄 (Ctrl+P)", "Print (Ctrl+P)"),
     "print_preview": ("인쇄 미리 보기 - {name}", "Print preview - {name}"),
-    "delete": ("🗑 삭제", "🗑 Delete"),
     "delete_tip": ("휴지통으로 보내기 (Delete)", "Move to the Recycle Bin (Delete)"),
     "delete_title": ("사진 삭제", "Delete photo"),
     "delete_ask": ("이 사진을 휴지통으로 보낼까요?\n\n{name}",
@@ -2013,6 +2004,9 @@ class ImageView(QWidget):
 # --------------------------------------------------------------------------
 # Main window
 # --------------------------------------------------------------------------
+SMALL_GLYPHS = {"⟲", "⟳", "⤢", "⛶"}   # toolbar symbols that come out small at the same size
+
+
 class AppStyle(QProxyStyle):
     """Fusion, with the toolbar's « / » button (buttons that don't fit a narrow window are
     behind it) wide enough to touch and drawn light on the dark toolbar (Fusion's was
@@ -2187,8 +2181,8 @@ class MainWindow(QMainWindow):
         self.addToolBar(Qt.ToolBarArea.TopToolBarArea, tb)
         self.toolbar = tb
         # Laid out right to left with the buttons added in reverse, so they show in the
-        # order written below but a narrow window hides them from the LEFT end: ⓘ and
-        # full screen always stay, the « button for the hidden ones is on the left.
+        # order written below but a narrow window hides them from the LEFT end: full
+        # screen always stays, the « button for the hidden ones is on the left.
         tb.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
         front = [None]                            # each new item goes before the others
 
@@ -2199,8 +2193,25 @@ class MainWindow(QMainWindow):
         def add_widget(wdg):
             front[0] = tb.insertWidget(front[0], wdg)
 
-        add(self._action(tr("open"), self.open_dialog, ["Ctrl+O"], tip=tr("open_tip")))
-        add(self._action(tr("print"), self.print_photo, ["Ctrl+P"], tip=tr("print_tip")))
+        def button(icon, slot, keys, tip, checkable=False):
+            # only the symbol on the button; what it does is in the tooltip
+            a = self._action(icon, slot, keys, checkable=checkable, tip=tr(tip), i18n=False)
+            add(a)
+            if icon in SMALL_GLYPHS:              # drawn small in their font: as big as
+                tb.widgetForAction(a).setStyleSheet("font-size:28px;")   # the emoji
+            return a
+
+        button("📂", self.open_dialog, ["Ctrl+O"], "open_tip")
+        button("🖨", self.print_photo, ["Ctrl+P"], "print_tip")
+        self.act_delete = button("🗑", self.delete_photo, ["Delete"], "delete_tip")
+        self.act_rotate_left = button("⟲", self.rotate_left, ["L", "Shift+R"], "rotate_left_tip")
+        self.act_rotate = button("⟳", self.rotate, ["R"], "rotate_tip")
+        button("⤢", lambda: self.view.fit(True), ["0"], "fit_tip")
+        self.act_thumbs = button("▦", self._toggle_thumbs, ["T"], "thumbs_tip", checkable=True)
+        self.act_thumbs.setChecked(self.settings.value("thumbs", True, type=bool))
+        self.thumbs.setVisible(self.act_thumbs.isChecked())
+        self.act_spread = button("📖", self._toggle_spread, ["D"], "spread_tip", checkable=True)
+        button("ⓘ", self.show_about, ["F1"], "about_tip")
 
         spacer = QWidget()                        # the file name is in the window title
         spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
@@ -2216,31 +2227,11 @@ class MainWindow(QMainWindow):
         self.zoom_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         add_widget(self.zoom_label)
 
-        self.act_rotate_left = self._action(tr("rotate_left"), self.rotate_left, ["L", "Shift+R"],
-                                            tip=tr("rotate_left_tip"))
-        add(self.act_rotate_left)
-        self.act_rotate = self._action(tr("rotate"), self.rotate, ["R"], tip=tr("rotate_tip"))
-        add(self.act_rotate)
-        self.act_delete = self._action(tr("delete"), self.delete_photo, ["Delete"],
-                                       tip=tr("delete_tip"))
-        add(self.act_delete)
-        add(self._action(tr("fit"), lambda: self.view.fit(True), ["0"],
-                                  tip=tr("fit_tip")))
-        self.act_thumbs = self._action(tr("thumbs"), self._toggle_thumbs, ["T"], checkable=True,
-                                       tip=tr("thumbs_tip"))
-        self.act_thumbs.setChecked(self.settings.value("thumbs", True, type=bool))
-        self.thumbs.setVisible(self.act_thumbs.isChecked())
-        add(self.act_thumbs)
-        self.act_spread = self._action(tr("spread"), self._toggle_spread, ["D"], checkable=True,
-                                       tip=tr("spread_tip"))
-        add(self.act_spread)
-        add(self._action(tr("fullscreen"), self.toggle_fullscreen, ["F11", "F"],
-                                  tip=tr("fullscreen_tip")))
-        add(self._action("ⓘ", self.show_about, ["F1"], tip=tr("about_tip")))
+        self.act_fullscreen = button("⛶", self.toggle_fullscreen, ["F11", "F"], "fullscreen_tip")
         for a in tb.actions():
             wdg = tb.widgetForAction(a)
             if wdg is not None:
-                wdg.setLayoutDirection(Qt.LayoutDirection.LeftToRight)   # "⟲ Left", not "Left ⟲"
+                wdg.setLayoutDirection(Qt.LayoutDirection.LeftToRight)   # (only the bar is RTL)
                 wdg.installEventFilter(self)     # (clicks just after the bars come back)
 
     def _build_shortcuts(self):
@@ -2272,7 +2263,7 @@ class MainWindow(QMainWindow):
             self.view.step_nav(SIDE_BUTTONS[e.button()])   # (the strip would select instead)
             return True
         # Toolbar / thumbnails just shown again (full screen ✕ or tap): the rest of the
-        # touch that did it lands on them, e.g. the ✕ tap on ⓘ, which is in its place
+        # touch that did it lands on them, e.g. the ✕ tap on ⛶, which is in its place
         if (e.type() in (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonRelease,
                          QEvent.Type.MouseButtonDblClick)
                 and time.perf_counter() < self._bars_guard_until
@@ -3673,7 +3664,7 @@ def light_palette():
 
 STYLE = """
 QToolBar { background:#232323; border:none; border-bottom:1px solid #333; padding:4px; spacing:4px; }
-QToolBar QToolButton { color:#dddddd; padding:6px 12px; min-height:30px; border-radius:6px; font-size:14px; }
+QToolBar QToolButton { color:#dddddd; padding:4px 2px; min-width:30px; min-height:34px; border-radius:6px; font-size:20px; }
 QToolBar QToolButton:hover { background:#333333; }
 QToolBar QToolButton:checked { background:#3a3a3a; }
 QToolBar QToolButton:disabled { color:#666666; }
