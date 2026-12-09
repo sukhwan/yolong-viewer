@@ -7,10 +7,14 @@ setlocal
 cd /d "%~dp0"
 set OUT=dist\YolongViewer
 
+REM ---- Tesseract OCR (tesseract folder, bundled as _internal\tesseract) ----
+python tools\get_tesseract.py || goto :fail
+
 python -m PyInstaller --noconfirm --clean --windowed --onedir ^
   --name YolongViewer ^
   --icon assets\yolong.ico ^
   --add-data "assets\yolong.ico;assets" ^
+  --add-data "tesseract;tesseract" ^
   --exclude-module PySide6.QtWebEngineCore ^
   --exclude-module PySide6.QtWebEngineWidgets ^
   --exclude-module PySide6.QtQml ^

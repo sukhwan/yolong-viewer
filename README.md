@@ -106,7 +106,7 @@ pip install -r requirements.txt
 python yolong_viewer.py "C:\Photos\IMG_0001.jpg"
 ```
 
-For text recognition, put Tesseract in a `tesseract` folder next to `yolong_viewer.py` (`tesseract\tesseract.exe`, its DLLs, and `tesseract\tessdata\*.traineddata` from [tessdata_fast](https://github.com/tesseract-ocr/tessdata_fast): `kor`, `eng`, `deu`, `spa`, `fra`, `mon`, `rus`, `jpn`, `chi_sim`, `chi_tra`). An installed Tesseract (for example `winget install UB-Mannheim.TesseractOCR`, then add the language data to its `tessdata` folder) or the environment variable `YOLONG_TESSERACT` pointing to `tesseract.exe` also works. The folder is not in Git.
+For text recognition, `python tools\get_tesseract.py` puts Tesseract into a `tesseract` folder next to `yolong_viewer.py` (it needs [7-Zip](https://www.7-zip.org/)): it downloads the UB Mannheim Windows build, keeps only `tesseract.exe` and the DLLs it loads, and downloads the [tessdata_fast](https://github.com/tesseract-ocr/tessdata_fast) data of the 10 program languages (44 MB in all). An installed Tesseract (for example `winget install UB-Mannheim.TesseractOCR`, then add the language data to its `tessdata` folder) or the environment variable `YOLONG_TESSERACT` pointing to `tesseract.exe` also works. The folder is not in Git.
 
 `run.bat` starts it without a console window. Set the environment variable `YOLONG_LANG` to `ko`, `en`, `de`, `es`, `fr`, `mn`, `ru`, `ja`, `zh-hans` or `zh-hant` to force the UI language (it overrides the menu setting). The Korean and English texts are in `yolong_viewer.py`, the other languages in `yolong_i18n.py`.
 
@@ -118,6 +118,8 @@ build_exe.bat
 ```
 
 Result: `dist\YolongViewer\YolongViewer.exe` (distribute the whole folder)
+
+`build_exe.bat` first runs `tools\get_tesseract.py` (needs [7-Zip](https://www.7-zip.org/); the debug information is removed with `strip` from MinGW binutils if it is found, which keeps the DLLs about 95 MB smaller), so the exe includes text recognition in `_internal\tesseract`.
 
 The installer is built with [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`winget install JRSoftware.InnoSetup`):
 
@@ -133,5 +135,5 @@ Pushing a tag such as `v1.0.0` to GitHub makes GitHub Actions build everything a
 
 - Yolong Viewer: [MIT License](LICENSE) © 2026 sukhwan
 - Qt / PySide6: GNU LGPL v3 (the Qt libraries in the program folder can be replaced)
-- Tesseract OCR and its language data: Apache License 2.0
+- Tesseract OCR and its language data: Apache License 2.0 (the libraries it uses: [licenses/Tesseract-LICENSES_bundled.txt](licenses/Tesseract-LICENSES_bundled.txt))
 - Other components: [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt)

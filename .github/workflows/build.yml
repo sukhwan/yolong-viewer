@@ -27,6 +27,14 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt pyinstaller==6.22.3
 
+      # tools/get_tesseract.py (called by build_exe.bat) downloads Tesseract OCR into tesseract\;
+      # kept between runs until the script changes
+      - name: Cache Tesseract OCR
+        uses: actions/cache@v4
+        with:
+          path: tesseract
+          key: tesseract-${{ hashFiles('tools/get_tesseract.py') }}
+
       - name: Build exe
         shell: cmd
         run: build_exe.bat ci
