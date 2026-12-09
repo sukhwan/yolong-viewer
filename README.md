@@ -19,7 +19,7 @@ The program speaks Korean, English, German, Spanish, French, Mongolian, Russian,
 
 ## Controls
 
-The toolbar shows only symbols: 📂 Open, 🖨 Print, 🗑 Delete, ⟲ / ⟳ Rotate, ⤢ Fit, ↔ Fit to width, ▦ Thumbnails, 📖 Two pages, ⓘ About, and ⛶ Full screen at the right end (hold the mouse over a button to see what it does). On Windows 10 and 11, Open, Print, Delete, Thumbnails and Two pages are drawn as the white outline icons of Windows (folder, printer, trash can, four squares, open book). All buttons fit even in the smallest window (500 × 400); when the window is too narrow, the photo number and zoom next to ⛶ are hidden.
+The toolbar shows only symbols: 📂 Open, 🖨 Print, 🗑 Delete, ⟲ / ⟳ Rotate, ⤢ Fit, ↔ Fit to width, ▦ Thumbnails, 📖 Two pages, 🔤 Recognize text, ⓘ About, and ⛶ Full screen at the right end (hold the mouse over a button to see what it does). On Windows 10 and 11, Open, Print, Delete, Thumbnails, Two pages and Recognize text are drawn as the white outline icons of Windows (folder, printer, trash can, four squares, open book, an A in a box). All buttons fit even in the smallest window (500 × 400); when the window is too narrow, the photo number and zoom next to ⛶ are hidden.
 
 | Action | Touch | Mouse / keyboard |
 |---|---|---|
@@ -52,9 +52,26 @@ The toolbar shows only symbols: 📂 Open, 🖨 Print, 🗑 Delete, ⟲ / ⟳ Ro
 | About | ⓘ | F1 |
 | Slideshow (full screen, the screen stays on; interval, in order / random, repeat and slide / fade transition in the menu) | Menu > Slideshow | F5, Esc to stop |
 | File info / EXIF (camera, exposure, GPS, ...; follows the photo you are viewing) | Menu > File info / EXIF | I |
-| Menu (Open, Slideshow, File info, Copy, Rotate, Print, Rename, Delete, Settings, About) | Touch and hold until a ring shows, then lift the finger | Right click |
+| Copy the text in the photo (OCR, see [Text recognition](#text-recognition-ocr)) | 🔤 > Recognize text (OCR), or Menu > Recognize text (OCR) | O |
+| Copy the text in one part of the photo: drag a box over it | 🔤 > Recognize text in an area, or Menu > Recognize text in an area; then drag with a finger | Shift+O, then drag with the mouse (Esc or right click: cancel) |
+| Language of the text to recognize | Menu > Settings > Text recognition language | Right click > Settings > Text recognition language |
+| Menu (Open, Slideshow, File info, Copy, Recognize text, Rotate, Print, Rename, Delete, Settings, About) | Touch and hold until a ring shows, then lift the finger | Right click |
 
 While a photo is zoomed in, swiping moves around inside the photo instead of changing it. Double tap to go back to fit, then swipe.
+
+## Text recognition (OCR)
+
+Yolong Viewer can read the text in a photo, a screenshot or a scanned page so you can copy it. It is made for printed and on-screen text (documents, slides, screenshots); handwriting is not recognized.
+
+- **Whole photo:** 🔤 > **Recognize text (OCR)**, or **O**. With two pages side by side, both pages are read.
+- **Part of the photo:** 🔤 > **Recognize text in an area**, or **Shift+O**, then drag a box over the text with a finger or the mouse. A tap, Esc or a right click cancels. Zoom in first to pick small text precisely.
+- The text appears in a window, read in the background (the viewer keeps working; closing the window stops the reading). Correct any mistakes there, then press **Copy**: it copies the selected text, or all of it when nothing is selected.
+- **PDF pages:** when a page has text in it (a PDF made on a computer), that text is used as it is: exact and instant, no recognition. Only scanned pages without text are recognized. With an area, the stored characters inside the box are taken.
+- **Languages:** Korean, English, German, Spanish, French, Mongolian, Russian, Japanese, Simplified and Traditional Chinese. **Settings > Text recognition language** picks one; English is always read as well. **Automatic** (the default) uses the program's language.
+- **Columns:** each line is read straight across the page, so on a page with two or more columns, side by side lines are joined. Pick one column at a time with **Recognize text in an area**.
+- Turned photos (⟲ / ⟳) are read as shown. Small pictures such as screenshots are enlarged before reading, which helps with small text.
+
+The recognition uses [Tesseract](https://github.com/tesseract-ocr/tesseract) 5 with its fast language models (`tessdata_fast`), included in the program folder (`tesseract`). It works offline; nothing is sent anywhere.
 
 ## Supported formats
 
@@ -89,6 +106,8 @@ pip install -r requirements.txt
 python yolong_viewer.py "C:\Photos\IMG_0001.jpg"
 ```
 
+For text recognition, put Tesseract in a `tesseract` folder next to `yolong_viewer.py` (`tesseract\tesseract.exe`, its DLLs, and `tesseract\tessdata\*.traineddata` from [tessdata_fast](https://github.com/tesseract-ocr/tessdata_fast): `kor`, `eng`, `deu`, `spa`, `fra`, `mon`, `rus`, `jpn`, `chi_sim`, `chi_tra`). An installed Tesseract (for example `winget install UB-Mannheim.TesseractOCR`, then add the language data to its `tessdata` folder) or the environment variable `YOLONG_TESSERACT` pointing to `tesseract.exe` also works. The folder is not in Git.
+
 `run.bat` starts it without a console window. Set the environment variable `YOLONG_LANG` to `ko`, `en`, `de`, `es`, `fr`, `mn`, `ru`, `ja`, `zh-hans` or `zh-hant` to force the UI language (it overrides the menu setting). The Korean and English texts are in `yolong_viewer.py`, the other languages in `yolong_i18n.py`.
 
 ## Build the exe
@@ -114,4 +133,5 @@ Pushing a tag such as `v1.0.0` to GitHub makes GitHub Actions build everything a
 
 - Yolong Viewer: [MIT License](LICENSE) © 2026 sukhwan
 - Qt / PySide6: GNU LGPL v3 (the Qt libraries in the program folder can be replaced)
+- Tesseract OCR and its language data: Apache License 2.0
 - Other components: [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt)
