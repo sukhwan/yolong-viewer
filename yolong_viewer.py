@@ -349,8 +349,8 @@ TEXT = {
         "HEIC/AVIF/PSD support uses Pillow, pi-heif, libheif (LGPL v3) and "
         "libde265 (LGPL v3).<br>"
         "For the other licenses see THIRD_PARTY_NOTICES.txt in the program folder."),
-    "about_ocr": ("글자 인식(OCR)에는 Tesseract(Apache License 2.0)를 사용합니다.",
-                  "Text recognition (OCR) uses Tesseract (Apache License 2.0)."),
+    "about_ocr": ("글자 인식(OCR)에는 Windows OCR과 Tesseract(Apache License 2.0)를 사용합니다.",
+                  "Text recognition (OCR) uses Windows OCR and Tesseract (Apache License 2.0)."),
     "ocr_tip": ("글자 인식 (O: 사진 전체, Shift+O: 영역 고르기)",
                 "Recognize text (O: whole photo, Shift+O: pick an area)"),
     "m_ocr": ("글자 인식 (OCR)", "Recognize text (OCR)"),
@@ -368,8 +368,20 @@ TEXT = {
     "ocr_timeout": ("시간이 너무 오래 걸려 멈췄습니다", "It took too long and was stopped"),
     "ocr_no_engine": ("글자 인식 프로그램(Tesseract)을 찾을 수 없습니다. 프로그램을 다시 설치해 주세요.",
                       "The text recognition engine (Tesseract) wasn't found. Please reinstall the program."),
-    "ocr_no_lang": ("이 언어의 글자 인식 데이터가 없습니다: {file}",
-                    "The text recognition data for this language is missing: {file}"),
+    "ocr_download_ask": ("{lang} 글자 인식 데이터({size})를 내려받을까요?\n"
+                         "한 번만 내려받으면 다음부터는 인터넷 없이 읽습니다.",
+                         "Download the text recognition data for {lang} ({size})?\n"
+                         "It is downloaded once; after that no internet connection is needed."),
+    "ocr_win_tip": ("Windows 설정 > 시간 및 언어 > 언어 및 지역에서 이 언어를 추가하면, "
+                    "내려받지 않고 Windows 글자 인식으로 더 정확하게 읽을 수 있습니다.",
+                    "If you add this language in Windows Settings > Time & language > Language & region, "
+                    "Windows' own text recognition reads it more accurately, without this download."),
+    "ocr_downloading": ("{lang} 글자 인식 데이터를 내려받는 중… {pct}%",
+                        "Downloading the text recognition data for {lang}… {pct}%"),
+    "ocr_download_failed": ("내려받지 못했습니다: {err}\n인터넷 연결을 확인한 뒤 다시 시도하세요.",
+                            "The download failed: {err}\nCheck the internet connection and try again."),
+    "ocr_need_data": ("{lang} 글자 인식 데이터가 없어서 읽지 못했습니다.",
+                      "The text can't be read without the text recognition data for {lang}."),
     "ocr_copy": ("복사", "Copy"),
     "ocr_copy_tip": ("고른 글자를 복사합니다 (고른 글자가 없으면 전체)",
                      "Copies the selected text (all of it if nothing is selected)"),
@@ -1102,7 +1114,7 @@ class ThumbTask(QRunnable):
 
 
 # --------------------------------------------------------------------------
-# Text recognition (OCR) with Tesseract
+# Text recognition (OCR): Windows OCR, else Tesseract
 # --------------------------------------------------------------------------
 OCR_LANGS = {"ko": "kor", "en": "eng", "de": "deu", "es": "spa", "fr": "fra", "mn": "mon",
              "ru": "rus", "ja": "jpn", "zh-hans": "chi_sim", "zh-hant": "chi_tra"}
@@ -1115,6 +1127,29 @@ OCR_BORDER = 24            # px of white put around a picked part
 OCR_PSM = 6
 _CJK = "぀-ヿ㐀-䶿一-鿿豈-﫿＀-￯"
 _CJK_GAP = re.compile(f"(?<=[{_CJK}]) +(?=[{_CJK}])")   # Tesseract puts spaces between them
+# Windows OCR (built into Windows 10/11) reads screens and photographed pages far better
+# than Tesseract, and fast. It reads the languages added in the Windows settings; the
+# others (and Mongolian, which it does not know) are read with Tesseract.
+WIN_OCR_TAGS = {"ko": "ko", "en": "en", "de": "de", "es": "es", "fr": "fr", "ru": "ru",
+                "ja": "ja", "zh-hans": "zh-hans", "zh-hant": "zh-hant"}
+WIN_OCR_ENLARGE_BELOW = 1500   # px long edge: smaller pictures are read at 2x
+# The program comes with Tesseract and its English data; other languages are downloaded
+# the first time they are needed (tessdata_fast, this commit; SHA256, bytes).
+OCR_DATA_URL = ("https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/"
+                "87416418657359cb625c412a48b6e1d6d41c29bd/")
+OCR_DATA = {
+    "kor": ("6b85e11d9bbf07863b97b3523b1b112844c43e713df8b66418a081fd1060b3b2", 1677415),
+    "eng": ("7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2", 4113088),
+    "deu": ("19d219bbb6672c869d20a9636c6816a81eb9a71796cb93ebe0cb1530e2cdb22d", 1525436),
+    "fra": ("ced037562e8c80c13122dece28dd477d399af80911a28791a66a63ac1e3445ca", 1130365),
+    "spa": ("6f2e04d02774a18f01bed44b1111f2cd7f3ba7ac9dc4373cd3f898a40ea6b464", 2294433),
+    "rus": ("e16e5e036cce1d9ec2b00063cf8b54472625b9e14d893a169e2b0dedeb4df225", 3861738),
+    "mon": ("a151a3806d61ac43619cd383896d551ba5c3b07388ffec6fc83c8c604d677570", 2137042),
+    "jpn": ("1f5de9236d2e85f5fdf4b3c500f2d4926f8d9449f28f5394472d9e8d83b91b4d", 2471260),
+    "chi_sim": ("a5fcb6f0db1e1d6d8522f39db4e848f05984669172e584e8d76b6b3141e1f730", 2469156),
+    "chi_tra": ("529c5b5797d64b126065cd55f2bb4c7fd7b15790798091b1ff259941a829330b", 2366642),
+}
+OCR_NEED_DATA = "\x00need-data"   # (engine error: the language data must be downloaded first)
 
 
 def find_tesseract():
@@ -1136,18 +1171,149 @@ def find_tesseract():
     return None, None
 
 
-def ocr_langs(choice, tessdata):
-    """Tesseract languages for the OCR language setting (a UI language code, or "auto":
-    the UI language), with English added: ([languages], None), or ([], missing data
-    file) when the chosen language's data is not in the tessdata folder."""
+def ocr_lang_code(choice):
+    """Program language code to read for the OCR language setting ("auto": the UI's)."""
     code = choice if choice in OCR_LANGS else ui_lang()
-    want = [OCR_LANGS.get(code, "eng")]
-    if want[0] != "eng":
-        want.append("eng")
-    if tessdata is None:                         # Tesseract's own default folder
-        return want, None
-    have = [lang for lang in want if os.path.isfile(os.path.join(tessdata, lang + ".traineddata"))]
-    return (have, None) if want[0] in have else ([], want[0] + ".traineddata")
+    return code if code in OCR_LANGS else "en"
+
+
+_win_ocr_langs = None
+
+
+def win_ocr_lang(code):
+    """Windows OCR language tag to read the program language `code` with, or None when
+    Windows OCR is missing or doesn't have that language (YOLONG_NO_WINOCR=1: never)."""
+    global _win_ocr_langs
+    want = WIN_OCR_TAGS.get(code)
+    if want is None or os.environ.get("YOLONG_NO_WINOCR"):
+        return None
+    if _win_ocr_langs is None:
+        try:
+            from winrt.windows.media.ocr import OcrEngine
+            _win_ocr_langs = [lang.language_tag for lang in OcrEngine.available_recognizer_languages]
+        except Exception:              # not Windows 10+, or the winrt packages are missing
+            _win_ocr_langs = []
+    for tag in _win_ocr_langs:         # "ko", "en-US", "zh-Hans-CN", ...
+        if tag.lower() == want or tag.lower().startswith(want + "-"):
+            return tag
+    return None
+
+
+def ocr_data_dir():
+    """Where downloaded Tesseract language data goes (YolongViewer/tessdata in %LOCALAPPDATA%)."""
+    return os.path.join(QStandardPaths.writableLocation(
+        QStandardPaths.StandardLocation.GenericDataLocation), "YolongViewer", "tessdata")
+
+
+def tesseract_setup(code):
+    """(tesseract.exe or None, tessdata folder, [languages], [languages to download]) for
+    the program language `code`, with English added. The data comes with the program
+    (English) or was downloaded; Tesseract reads one folder, so when the download folder
+    is used, English is copied there."""
+    exe, bundled = find_tesseract()
+    want = [OCR_LANGS[code]] + (["eng"] if code != "en" else [])
+    has = lambda folder, lang: bool(folder) and os.path.isfile(os.path.join(folder, lang + ".traineddata"))
+    if exe is None or all(has(bundled, lang) for lang in want):
+        return exe, bundled, want, []
+    if bundled is None and os.path.dirname(exe) != os.path.join(BASE_DIR, "tesseract"):
+        bundled = os.path.join(os.path.dirname(exe), "tessdata")   # (an installed Tesseract)
+    folder, missing = ocr_data_dir(), []
+    for lang in want:
+        if has(folder, lang):
+            continue
+        try:
+            if not has(bundled, lang):
+                raise OSError
+            os.makedirs(folder, exist_ok=True)
+            shutil.copyfile(os.path.join(bundled, lang + ".traineddata"),
+                            os.path.join(folder, lang + ".traineddata"))
+        except OSError:
+            missing.append(lang)
+    return exe, folder, want, missing
+
+
+def ocr_flat(img, margin=0):
+    """The picture on white (transparent parts white), with a white margin around it."""
+    if not img.hasAlphaChannel() and not margin:
+        return img
+    flat = QImage(img.width() + 2 * margin, img.height() + 2 * margin, QImage.Format.Format_RGB32)
+    flat.fill(QColor("white"))
+    q = QPainter(flat)
+    q.drawImage(margin, margin, img)
+    q.end()
+    return flat
+
+
+def ocr_rows(lines):
+    """Text of Windows OCR lines [(text, x, y, w, h)]: lines side by side (a table, a
+    receipt, a phone screen) are put on one row, a tab between far apart parts. A page
+    in text columns (several rows with two long lines) keeps the order Windows gives."""
+    rows = []                                  # [top, bottom, [lines]]
+    for ln in sorted(lines, key=lambda q: (q[2], q[1])):
+        _, x, y, w, h = ln
+        cy = y + h / 2
+        for row in rows:
+            if row[0] <= cy <= row[1] and all(x >= o[1] + o[3] or x + w <= o[1] for o in row[2]):
+                row[2].append(ln)
+                break
+        else:
+            rows.append([y, y + h, [ln]])
+    long_line = lambda t: len(t.split()) >= 4 or len(t) >= 16
+    if sum(1 for r in rows if sum(long_line(q[0]) for q in r[2]) >= 2) >= 3:
+        return "\n".join(q[0] for q in lines)
+    out = []
+    for _, _, row in rows:
+        row.sort(key=lambda q: q[1])
+        text = row[0][0]
+        for prev, ln in zip(row, row[1:]):
+            gap = ln[1] - (prev[1] + prev[3])
+            text += ("\t" if gap > 2 * max(prev[4], ln[4]) else " ") + ln[0]
+        out.append(text)
+    return "\n".join(out)
+
+
+def win_ocr(img, tag, src_size, cut=False):
+    """Text of the picture read with Windows OCR in the language `tag`. src_size: long
+    edge of the whole picture (small ones, screenshots, are enlarged), None: as it is.
+    cut: a picked part (given a white margin)."""
+    from winrt.windows.globalization import Language
+    from winrt.windows.graphics.imaging import BitmapPixelFormat, SoftwareBitmap
+    from winrt.windows.media.ocr import OcrEngine
+    from winrt.windows.storage.streams import DataWriter
+    img = ocr_flat(img, OCR_BORDER if cut else 0)
+    if src_size is not None and src_size < WIN_OCR_ENLARGE_BELOW:
+        img = img.scaled(img.width() * 2, img.height() * 2, Qt.AspectRatioMode.IgnoreAspectRatio,
+                         Qt.TransformationMode.SmoothTransformation)
+    limit = OcrEngine.max_image_dimension
+    if max(img.width(), img.height()) > limit:
+        img = img.scaled(limit, limit, Qt.AspectRatioMode.KeepAspectRatio,
+                         Qt.TransformationMode.SmoothTransformation)
+    img = img.convertToFormat(QImage.Format.Format_RGBA8888)
+    engine = OcrEngine.try_create_from_language(Language(tag))
+    if engine is None:
+        raise RuntimeError(f"Windows OCR: {tag}")
+    w = DataWriter()
+    w.write_bytes(bytes(img.constBits())[:img.sizeInBytes()])
+    bmp = SoftwareBitmap.create_copy_from_buffer(w.detach_buffer(), BitmapPixelFormat.RGBA8,
+                                                 img.width(), img.height())
+    op = engine.recognize_async(bmp)
+    try:
+        result = op.get()              # (a worker thread)
+    except RuntimeError:               # a single-threaded apartment (the GUI thread) can't block
+        import asyncio
+
+        async def recognize():
+            return await op
+        result = asyncio.run(recognize())
+    lines = []
+    for line in result.lines:
+        boxes = [wd.bounding_rect for wd in line.words]
+        if not boxes:
+            continue
+        x0, y0 = min(b.x for b in boxes), min(b.y for b in boxes)
+        x1, y1 = max(b.x + b.width for b in boxes), max(b.y + b.height for b in boxes)
+        lines.append((line.text, x0, y0, x1 - x0, y1 - y0))
+    return ocr_rows(lines)
 
 
 def ocr_prepare(img, enlarge, cut=False):
@@ -1155,15 +1321,7 @@ def ocr_prepare(img, enlarge, cut=False):
     asked (small text of screenshots), transparent parts white. cut: a picked part,
     given a white border (text cut close is read badly without one; whole pictures
     have their own margins and are read a little worse with one)."""
-    m = OCR_BORDER if cut else 0
-    if img.hasAlphaChannel() or m:
-        flat = QImage(img.width() + 2 * m, img.height() + 2 * m, QImage.Format.Format_RGB32)
-        flat.fill(QColor("white"))
-        q = QPainter(flat)
-        q.drawImage(m, m, img)
-        q.end()
-        img = flat
-    img = img.convertToFormat(QImage.Format.Format_Grayscale8)
+    img = ocr_flat(img, OCR_BORDER if cut else 0).convertToFormat(QImage.Format.Format_Grayscale8)
     if enlarge:                      # (after the gray: read better than the other way round)
         img = img.scaled(img.width() * 2, img.height() * 2, Qt.AspectRatioMode.IgnoreAspectRatio,
                          Qt.TransformationMode.SmoothTransformation)
@@ -1222,18 +1380,23 @@ def pdf_text(pdf, n, rect=None, stop=lambda: False):
 
 class OcrSignals(QObject):
     done = Signal(int, str, str, bool)  # job number, text, error message ("" if none), OCR used
+    progress = Signal(int, int)         # job number, percent of the language data downloaded
+    fetched = Signal(int, str)          # job number, error message ("" : downloaded)
 
 
 class OcrTask(QRunnable):
     """Reads text in a worker thread. parts, joined by a blank line:
-      ("img", QImage, enlarge, cut)  read with Tesseract (cut: a picked part)
-      ("pdf", pdf, n, rect, rot)     PDF page n (rect: a part, 0-1 of the page, or None):
-                                     its stored text, else the page drawn and read
-    engine_error: why Tesseract can't be used ("" if it can), told only if needed."""
+      ("img", QImage, size, cut)  read (size: long edge of the whole picture, small ones are
+                                  enlarged; cut: a picked part)
+      ("pdf", pdf, n, rect, rot)  PDF page n (rect: a part, 0-1 of the page, or None):
+                                  its stored text, else the page drawn and read
+    engine: ("win", language tag) for Windows OCR, ("tess", exe, tessdata) for Tesseract.
+    langs: Tesseract language names. engine_error: why the engine can't be used ("" if it
+    can), told only if needed."""
 
-    def __init__(self, job, parts, exe, tessdata, langs, engine_error, signals):
+    def __init__(self, job, parts, engine, langs, engine_error, signals):
         super().__init__()
-        self.job, self.parts, self.exe, self.tessdata = job, parts, exe, tessdata
+        self.job, self.parts, self.engine = job, parts, engine
         self.langs, self.engine_error, self.signals = langs, engine_error, signals
         self.used_ocr = False
         self.cancelled = False
@@ -1251,12 +1414,18 @@ class OcrTask(QRunnable):
             except OSError:
                 pass
 
-    def _tesseract(self, img, enlarge, cut=False):
+    def _read(self, img, size, cut=False):
         if self.engine_error:
             raise RuntimeError(self.engine_error)
         self.used_ocr = True
+        if self.engine[0] == "win":
+            return ocr_clean(win_ocr(img, self.engine[1], size, cut), self.langs)
+        return self._tesseract(img, size is not None and size < OCR_ENLARGE_BELOW, cut)
+
+    def _tesseract(self, img, enlarge, cut=False):
+        _, exe, tessdata = self.engine
         png = ocr_prepare(img, enlarge, cut)
-        cmd = [self.exe] + (["--tessdata-dir", self.tessdata] if self.tessdata else []) + [
+        cmd = [exe] + (["--tessdata-dir", tessdata] if tessdata else []) + [
             "stdin", "stdout", "-l", "+".join(self.langs), "--psm", str(OCR_PSM), "--dpi", "300"]
         flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
         with self._lock:
@@ -1289,7 +1458,7 @@ class OcrTask(QRunnable):
                                  max(1, round(rect.width() * w)), max(1, round(rect.height() * h))))
         if rot:
             img = img.transformed(QTransform().rotate(rot))
-        return self._tesseract(img, False, rect is not None)   # (drawn big enough already)
+        return self._read(img, None, rect is not None)   # (drawn big enough already)
 
     def run(self):
         texts, error = [], ""
@@ -1300,13 +1469,68 @@ class OcrTask(QRunnable):
                 if part[0] == "pdf":
                     texts.append(self._pdf_part(*part[1:]))
                 else:
-                    texts.append(self._tesseract(*part[1:]))
+                    texts.append(self._read(*part[1:]))
         except Exception as ex:              # (OSError: tesseract.exe couldn't start)
             error = str(ex) or type(ex).__name__
         if self.cancelled:
             return
         try:
             self.signals.done.emit(self.job, "\n\n".join(t for t in texts if t), error, self.used_ocr)
+        except RuntimeError:                 # window already closed
+            pass
+
+
+class OcrDataTask(QRunnable):
+    """Downloads Tesseract language data (OCR_DATA) into `folder` in a worker thread;
+    each file is checked with its SHA256 before it is used."""
+
+    def __init__(self, job, langs, folder, signals):
+        super().__init__()
+        self.job, self.langs, self.folder, self.signals = job, langs, folder, signals
+        self.cancelled = False
+
+    def cancel(self):
+        self.cancelled = True
+
+    def run(self):
+        import hashlib
+        import urllib.request
+        total = sum(OCR_DATA[lang][1] for lang in self.langs)
+        got, error, tmp = 0, "", None
+        try:
+            os.makedirs(self.folder, exist_ok=True)
+            for lang in self.langs:
+                digest, _ = OCR_DATA[lang]
+                dest = os.path.join(self.folder, lang + ".traineddata")
+                tmp = dest + ".part"
+                req = urllib.request.Request(OCR_DATA_URL + lang + ".traineddata",
+                                             headers={"User-Agent": f"YolongViewer/{__version__}"})
+                h = hashlib.sha256()
+                with urllib.request.urlopen(req, timeout=30) as r, open(tmp, "wb") as f:
+                    while block := r.read(1 << 16):
+                        if self.cancelled:
+                            raise InterruptedError
+                        f.write(block)
+                        h.update(block)
+                        got += len(block)
+                        self.signals.progress.emit(self.job, min(99, got * 100 // total))
+                if h.hexdigest() != digest:
+                    raise ValueError("SHA256")
+                os.replace(tmp, dest)
+                tmp = None
+        except InterruptedError:
+            pass
+        except Exception as ex:
+            error = str(ex) or type(ex).__name__
+        if tmp is not None:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+        if self.cancelled:
+            return
+        try:
+            self.signals.fetched.emit(self.job, error)
         except RuntimeError:                 # window already closed
             pass
 
@@ -2614,6 +2838,8 @@ class MainWindow(QMainWindow):
         self.ocr_pool.setMaxThreadCount(1)
         self.ocr_signals = OcrSignals()
         self.ocr_signals.done.connect(self._on_ocr_done)
+        self.ocr_signals.progress.connect(self._on_ocr_progress)
+        self.ocr_signals.fetched.connect(self._on_ocr_fetched)
         self._ocr_task = None
         self._ocr_job = 0
         self._ocr_ok_text = ""         # status line shown when the running job is done
@@ -3887,7 +4113,7 @@ class MainWindow(QMainWindow):
                 continue
             img = e.full
             parts.append(("img", img.transformed(QTransform().rotate(rot)) if rot else img,
-                          max(img.width(), img.height()) < OCR_ENLARGE_BELOW, False))
+                          max(img.width(), img.height()), False))
         if not parts:
             self.show_toast(tr("cannot_open"))
             return
@@ -3919,29 +4145,69 @@ class MainWindow(QMainWindow):
         crop = img.copy(box)
         if self.view.rot:
             crop = crop.transformed(QTransform().rotate(self.view.rot))
-        self._start_ocr([("img", crop, max(w, h) < OCR_ENLARGE_BELOW, True)])
+        self._start_ocr([("img", crop, max(w, h), True)])
 
     def _start_ocr(self, parts):
-        """Read the parts (see OcrTask) in the background; the result window shows them."""
+        """Read the parts (see OcrTask) in the background; the result window shows them.
+        Windows OCR reads the language if Windows has it, else Tesseract (its language
+        data is downloaded first if needed: asked when the reading gets to it)."""
         self._cancel_ocr()
-        exe, data = find_tesseract()
-        langs, error = [], ""
-        if exe is None:
-            error = tr("ocr_no_engine")
+        self._ocr_parts = parts
+        code = ocr_lang_code(self.ocr_lang)
+        names = {OCR_LANGS[c]: label for c, label in LANGUAGES}
+        tag, error = win_ocr_lang(code), ""
+        if tag:
+            engine, langs, how = ("win", tag), [OCR_LANGS[code]], "Windows OCR"
         else:
-            langs, missing = ocr_langs(self.ocr_lang, data)
-            if not langs:
-                error = tr("ocr_no_lang", file=missing)
+            exe, data, langs, self._ocr_missing = tesseract_setup(code)
+            engine, how = ("tess", exe, data), "Tesseract"
+            if exe is None:
+                error = tr("ocr_no_engine")
+            elif self._ocr_missing:
+                error = OCR_NEED_DATA
         if error and all(p[0] == "img" for p in parts):     # (PDF text may do without)
-            self._show_ocr_result("", error)
+            self._on_ocr_done(self._ocr_job, "", error, True, engine_error=error)
             return
         self._ocr_engine_error = error
-        names = {OCR_LANGS[c]: label for c, label in LANGUAGES}
-        self._ocr_ok_text = tr("ocr_done", langs=" + ".join(names.get(x, x) for x in langs))
+        self._ocr_ok_text = tr("ocr_done", langs=" + ".join(names.get(x, x) for x in langs) + f" · {how}")
         self._show_ocr_result("", tr("ocr_reading"), busy=True)
-        task = OcrTask(self._ocr_job, parts, exe, data, langs, error, self.ocr_signals)
+        task = OcrTask(self._ocr_job, parts, engine, langs, error, self.ocr_signals)
         self._ocr_task = task
         self.ocr_pool.start(task)
+
+    def _ocr_lang_name(self):
+        return dict(LANGUAGES)[ocr_lang_code(self.ocr_lang)]
+
+    def _ask_ocr_download(self):
+        """The language data Tesseract needs is not there: offer to download it."""
+        name = self._ocr_lang_name()
+        size = _human_size(sum(OCR_DATA[lang][1] for lang in self._ocr_missing))
+        text = tr("ocr_download_ask", lang=name, size=size)
+        if ocr_lang_code(self.ocr_lang) in WIN_OCR_TAGS:     # Windows OCR could read it
+            text += "\n\n" + tr("ocr_win_tip")
+        parent = self.ocr_dlg if self.ocr_dlg is not None and self.ocr_dlg.isVisible() else self
+        yes = QMessageBox.StandardButton.Yes
+        if QMessageBox.question(parent, tr("ocr_title"), text,
+                                yes | QMessageBox.StandardButton.No, yes) != yes:
+            self._show_ocr_result("", tr("ocr_need_data", lang=name))
+            return
+        self._show_ocr_result("", tr("ocr_downloading", lang=name, pct=0), busy=True)
+        task = OcrDataTask(self._ocr_job, list(self._ocr_missing), ocr_data_dir(), self.ocr_signals)
+        self._ocr_task = task
+        self.ocr_pool.start(task)
+
+    def _on_ocr_progress(self, job, pct):
+        if job == self._ocr_job and self.ocr_dlg is not None:
+            self.ocr_status.setText(tr("ocr_downloading", lang=self._ocr_lang_name(), pct=pct))
+
+    def _on_ocr_fetched(self, job, error):
+        if job != self._ocr_job:
+            return
+        self._ocr_task = None
+        if error:
+            self._show_ocr_result("", tr("ocr_download_failed", err=error))
+        else:
+            self._start_ocr(self._ocr_parts)         # now with the data
 
     def _cancel_ocr(self):
         self._ocr_job += 1                 # whatever is still running is not shown
@@ -3952,11 +4218,16 @@ class MainWindow(QMainWindow):
             self.ocr_text.setReadOnly(False)
             self.ocr_text.viewport().setCursor(Qt.CursorShape.IBeamCursor)
 
-    def _on_ocr_done(self, job, text, error, used_ocr):
+    def _on_ocr_done(self, job, text, error, used_ocr, engine_error=None):
         if job != self._ocr_job:
             return
         self._ocr_task = None
-        if error and error == self._ocr_engine_error:
+        if engine_error is None:
+            engine_error = self._ocr_engine_error
+        if error == OCR_NEED_DATA:
+            self._ask_ocr_download()
+            return
+        if error and error == engine_error:
             status = error                          # (said as it is, not "failed: ...")
         elif error:
             status = tr("ocr_failed", err=error)

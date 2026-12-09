@@ -7,7 +7,7 @@ import os
 import shutil
 import sys
 
-PACKAGES = {"pillow": "Pillow", "pi-heif": "pi-heif"}
+PACKAGES = {"pillow": "Pillow", "pi-heif": "pi-heif", "winrt-runtime": "PyWinRT"}
 
 dest = sys.argv[1]
 os.makedirs(dest, exist_ok=True)

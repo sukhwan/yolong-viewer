@@ -80,8 +80,9 @@ https://github.com/pyinstaller/pyinstaller/blob/develop/COPYING.txt
 Copyright (c) Google Inc. and the Tesseract contributors.
 License: Apache License 2.0  licenses/Apache-2.0.txt
 Version 5.4.0.20240606, Windows build by UB Mannheim
-(https://github.com/UB-Mannheim/tesseract), with the tessdata_fast language
-data (https://github.com/tesseract-ocr/tessdata_fast, Apache-2.0).
+(https://github.com/UB-Mannheim/tesseract), with the tessdata_fast English
+data (https://github.com/tesseract-ocr/tessdata_fast, Apache-2.0); the data
+of other languages is downloaded from there when it is first needed.
 Yolong Viewer runs tesseract.exe as a separate program. The files are
 unmodified, except that the debug information was removed from the DLLs.
 
@@ -97,3 +98,11 @@ If you cannot get it from there, open an issue at
 https://github.com/sukhwan/yolong-viewer and a copy will be provided.
 Versions, copyright notices and license texts of every library:
 licenses/Tesseract-LICENSES_bundled.txt
+
+7. PyWinRT  (Windows OCR from Python)
+------------------------------------
+Copyright (c) Microsoft Corporation and the PyWinRT contributors.
+License: MIT  licenses/PyWinRT-LICENSE.txt
+The winrt packages call the text recognition built into Windows 10/11
+(Windows.Media.Ocr), which is part of Windows and not included.
+https://github.com/pywinrt/pywinrt

@@ -68,10 +68,11 @@ Yolong Viewer can read the text in a photo, a screenshot or a scanned page so yo
 - The text appears in a window, read in the background (the viewer keeps working; closing the window stops the reading). Correct any mistakes there, then press **Copy**: it copies the selected text, or all of it when nothing is selected.
 - **PDF pages:** when a page has text in it (a PDF made on a computer), that text is used as it is: exact and instant, no recognition. Only scanned pages without text are recognized. With an area, the stored characters inside the box are taken.
 - **Languages:** Korean, English, German, Spanish, French, Mongolian, Russian, Japanese, Simplified and Traditional Chinese. **Settings > Text recognition language** picks one; English is always read as well. **Automatic** (the default) uses the program's language.
-- **Columns:** each line is read straight across the page, so on a page with two or more columns, side by side lines are joined. Pick one column at a time with **Recognize text in an area**.
+- **Engines:** a language that Windows has (the Windows language, and any language added in **Windows Settings > Time & language > Language & region**) is read with the text recognition built into Windows 10/11: fast, and good with screens, small text and photographed pages. Other languages, and Mongolian, which Windows doesn't have, are read with [Tesseract](https://github.com/tesseract-ocr/tesseract), which comes with the program. The first time Tesseract needs a language other than English, Yolong Viewer asks to download its data (1-4 MB, from the official [tessdata_fast](https://github.com/tesseract-ocr/tessdata_fast) repository, checked before use) into `%LOCALAPPDATA%\YolongViewer\tessdata`; after that it works offline.
+- **Rows and columns:** lines side by side (a receipt, a table, a phone screen) are put on one row, with a tab between far apart parts. A page in text columns is read one column after the other with Windows; with Tesseract, side by side lines are joined, so pick one column at a time with **Recognize text in an area**.
 - Turned photos (⟲ / ⟳) are read as shown. Small pictures such as screenshots are enlarged before reading, which helps with small text.
 
-The recognition uses [Tesseract](https://github.com/tesseract-ocr/tesseract) 5 with its fast language models (`tessdata_fast`), included in the program folder (`tesseract`). It works offline; nothing is sent anywhere.
+The recognition runs on the PC; pictures and text are never sent anywhere (only the language data download above uses the internet).
 
 ## Supported formats
 
@@ -106,7 +107,7 @@ pip install -r requirements.txt
 python yolong_viewer.py "C:\Photos\IMG_0001.jpg"
 ```
 
-For text recognition, `python tools\get_tesseract.py` puts Tesseract into a `tesseract` folder next to `yolong_viewer.py` (it needs [7-Zip](https://www.7-zip.org/)): it downloads the UB Mannheim Windows build, keeps only `tesseract.exe` and the DLLs it loads, and downloads the [tessdata_fast](https://github.com/tesseract-ocr/tessdata_fast) data of the 10 program languages (44 MB in all). An installed Tesseract (for example `winget install UB-Mannheim.TesseractOCR`, then add the language data to its `tessdata` folder) or the environment variable `YOLONG_TESSERACT` pointing to `tesseract.exe` also works. The folder is not in Git.
+For text recognition, `pip install -r requirements.txt` also installs the `winrt` packages for Windows OCR. `python tools\get_tesseract.py` puts Tesseract into a `tesseract` folder next to `yolong_viewer.py` (it needs [7-Zip](https://www.7-zip.org/)): it downloads the UB Mannheim Windows build, keeps only `tesseract.exe` and the DLLs it loads, and downloads the English [tessdata_fast](https://github.com/tesseract-ocr/tessdata_fast) data (25 MB in all). An installed Tesseract (for example `winget install UB-Mannheim.TesseractOCR`) or the environment variable `YOLONG_TESSERACT` pointing to `tesseract.exe` also works. The folder is not in Git. `YOLONG_NO_WINOCR=1` makes the program use Tesseract for every language (for testing).
 
 `run.bat` starts it without a console window. Set the environment variable `YOLONG_LANG` to `ko`, `en`, `de`, `es`, `fr`, `mn`, `ru`, `ja`, `zh-hans` or `zh-hant` to force the UI language (it overrides the menu setting). The Korean and English texts are in `yolong_viewer.py`, the other languages in `yolong_i18n.py`.
 
@@ -136,4 +137,5 @@ Pushing a tag such as `v1.0.0` to GitHub makes GitHub Actions build everything a
 - Yolong Viewer: [MIT License](LICENSE) © 2026 sukhwan
 - Qt / PySide6: GNU LGPL v3 (the Qt libraries in the program folder can be replaced)
 - Tesseract OCR and its language data: Apache License 2.0 (the libraries it uses: [licenses/Tesseract-LICENSES_bundled.txt](licenses/Tesseract-LICENSES_bundled.txt))
+- PyWinRT (for Windows OCR): MIT
 - Other components: [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt)
