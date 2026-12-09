@@ -20,14 +20,17 @@ import html
 import os
 import random
 import re
+import shutil
+import subprocess
 import sys
 import threading
 import time
 from collections import OrderedDict
 
 from PySide6.QtCore import (
-    QEasingCurve, QEvent, QFile, QLocale, QObject, QPointF, QRectF, QRunnable, QSettings,
-    QPoint, QProcess, QSize, QStandardPaths, QSizeF, Qt, QThreadPool, QTimer, QVariantAnimation, Signal,
+    QBuffer, QEasingCurve, QEvent, QFile, QIODevice, QLocale, QObject, QPointF, QRect, QRectF,
+    QRunnable, QSettings, QPoint, QProcess, QSize, QStandardPaths, QSizeF, Qt, QThreadPool, QTimer,
+    QVariantAnimation, Signal,
 )
 from PySide6.QtGui import (
     QAction, QActionGroup, QBrush, QColor, QEventPoint, QFont, QFontDatabase, QFontMetrics,
@@ -37,7 +40,7 @@ from PySide6.QtGui import (
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import (
     QApplication, QDialog, QDialogButtonBox, QFileDialog, QInputDialog, QLineEdit, QLabel, QListView, QListWidget,
-    QListWidgetItem, QMainWindow, QMenu, QMessageBox, QProgressDialog, QProxyStyle, QScroller,
+    QListWidgetItem, QMainWindow, QMenu, QMessageBox, QPlainTextEdit, QProgressDialog, QProxyStyle, QScroller,
     QSizePolicy, QStyle, QTextBrowser, QToolBar, QToolButton, QVBoxLayout, QWidget,
 )
 
@@ -346,6 +349,28 @@ TEXT = {
         "HEIC/AVIF/PSD support uses Pillow, pi-heif, libheif (LGPL v3) and "
         "libde265 (LGPL v3).<br>"
         "For the other licenses see THIRD_PARTY_NOTICES.txt in the program folder."),
+    "about_ocr": ("글자 인식(OCR)에는 Tesseract(Apache License 2.0)를 사용합니다.",
+                  "Text recognition (OCR) uses Tesseract (Apache License 2.0)."),
+    "m_ocr": ("글자 인식 (OCR)", "Recognize text (OCR)"),
+    "m_ocr_lang": ("글자 인식 언어", "Text recognition language"),
+    "m_ocr_auto": ("자동 - 프로그램 언어 + English", "Automatic - program language + English"),
+    "ocr_title": ("인식한 글자", "Recognized text"),
+    "ocr_reading": ("글자를 읽는 중… (창을 닫으면 멈춥니다)",
+                    "Reading the text… (close this window to stop)"),
+    "ocr_done": ("인식한 글자입니다 ({langs}). 틀린 곳은 고친 뒤 복사하세요.",
+                 "Recognized text ({langs}). Correct any mistakes, then copy it."),
+    "ocr_from_pdf": ("PDF에 들어 있는 글자입니다.", "Text stored in the PDF."),
+    "ocr_empty": ("글자를 찾지 못했습니다.", "No text was found."),
+    "ocr_failed": ("글자를 인식하지 못했습니다: {err}", "Text recognition failed: {err}"),
+    "ocr_timeout": ("시간이 너무 오래 걸려 멈췄습니다", "It took too long and was stopped"),
+    "ocr_no_engine": ("글자 인식 프로그램(Tesseract)을 찾을 수 없습니다. 프로그램을 다시 설치해 주세요.",
+                      "The text recognition engine (Tesseract) wasn't found. Please reinstall the program."),
+    "ocr_no_lang": ("이 언어의 글자 인식 데이터가 없습니다: {file}",
+                    "The text recognition data for this language is missing: {file}"),
+    "ocr_copy": ("복사", "Copy"),
+    "ocr_copy_tip": ("고른 글자를 복사합니다 (고른 글자가 없으면 전체)",
+                     "Copies the selected text (all of it if nothing is selected)"),
+    "ocr_cancelled": ("글자 인식을 취소했습니다", "Text recognition cancelled"),
     "orient_1": ("기본", "Normal"),
     "orient_2": ("좌우 반전", "Mirrored"),
     "orient_3": ("180°", "180°"),
@@ -1068,6 +1093,216 @@ class ThumbTask(QRunnable):
         try:
             self.signals.thumb_loaded.emit(self.path, img)
         except RuntimeError:
+            pass
+
+
+# --------------------------------------------------------------------------
+# Text recognition (OCR) with Tesseract
+# --------------------------------------------------------------------------
+OCR_LANGS = {"ko": "kor", "en": "eng", "de": "deu", "es": "spa", "fr": "fra", "mn": "mon",
+             "ru": "rus", "ja": "jpn", "zh-hans": "chi_sim", "zh-hant": "chi_tra"}
+OCR_ENLARGE_BELOW = 2500   # px long edge: smaller pictures (screenshots) are read at 2x
+OCR_TIMEOUT = 300          # s for one picture
+OCR_BORDER = 24            # px of white put around a picked part
+# Page segmentation "one block of text": the most accurate for documents and screenshots.
+# The automatic mode (3) cut Korean pages into pieces and read them as noise. Lines of
+# side-by-side columns get joined, so such pages are read one column at a time (pick it).
+OCR_PSM = 6
+_CJK = "぀-ヿ㐀-䶿一-鿿豈-﫿＀-￯"
+_CJK_GAP = re.compile(f"(?<=[{_CJK}]) +(?=[{_CJK}])")   # Tesseract puts spaces between them
+
+
+def find_tesseract():
+    """(tesseract.exe, its tessdata folder or None), or (None, None). The build puts it in
+    the program folder; from source: the tesseract folder next to this file, the
+    YOLONG_TESSERACT environment variable, or an installed Tesseract."""
+    cands = [os.environ.get("YOLONG_TESSERACT", ""),
+             os.path.join(BASE_DIR, "tesseract", "tesseract.exe"),
+             shutil.which("tesseract") or ""]
+    for var in ("ProgramFiles", "LOCALAPPDATA"):
+        root = os.environ.get(var)
+        if root:
+            cands.append(os.path.join(root, "Tesseract-OCR", "tesseract.exe"))
+            cands.append(os.path.join(root, "Programs", "Tesseract-OCR", "tesseract.exe"))
+    for exe in cands:
+        if exe and os.path.isfile(exe):
+            data = os.path.join(os.path.dirname(exe), "tessdata")
+            return exe, (data if os.path.isdir(data) else None)
+    return None, None
+
+
+def ocr_langs(choice, tessdata):
+    """Tesseract languages for the OCR language setting (a UI language code, or "auto":
+    the UI language), with English added: ([languages], None), or ([], missing data
+    file) when the chosen language's data is not in the tessdata folder."""
+    code = choice if choice in OCR_LANGS else ui_lang()
+    want = [OCR_LANGS.get(code, "eng")]
+    if want[0] != "eng":
+        want.append("eng")
+    if tessdata is None:                         # Tesseract's own default folder
+        return want, None
+    have = [lang for lang in want if os.path.isfile(os.path.join(tessdata, lang + ".traineddata"))]
+    return (have, None) if want[0] in have else ([], want[0] + ".traineddata")
+
+
+def ocr_prepare(img, enlarge, cut=False):
+    """The picture as PNG bytes the way Tesseract reads it best: gray, enlarged 2x if
+    asked (small text of screenshots), transparent parts white. cut: a picked part,
+    given a white border (text cut close is read badly without one; whole pictures
+    have their own margins and are read a little worse with one)."""
+    m = OCR_BORDER if cut else 0
+    if img.hasAlphaChannel() or m:
+        flat = QImage(img.width() + 2 * m, img.height() + 2 * m, QImage.Format.Format_RGB32)
+        flat.fill(QColor("white"))
+        q = QPainter(flat)
+        q.drawImage(m, m, img)
+        q.end()
+        img = flat
+    img = img.convertToFormat(QImage.Format.Format_Grayscale8)
+    if enlarge:                      # (after the gray: read better than the other way round)
+        img = img.scaled(img.width() * 2, img.height() * 2, Qt.AspectRatioMode.IgnoreAspectRatio,
+                         Qt.TransformationMode.SmoothTransformation)
+    buf = QBuffer()
+    buf.open(QIODevice.OpenModeFlag.WriteOnly)
+    img.save(buf, "PNG", 90)                      # (90: fast, little compression)
+    return bytes(buf.data())
+
+
+def ocr_clean(text, langs=()):
+    """Tidy recognized (or PDF) text: Unix line ends, no trailing spaces, at most one
+    blank line, and no spaces between Chinese / Japanese characters."""
+    text = text.replace("\f", "").replace("\r\n", "\n").replace("\r", "\n").replace("\u2029", "\n")
+    text = re.sub(r"\n{3,}", "\n\n", "\n".join(line.rstrip() for line in text.split("\n")))
+    if any(lang in ("jpn", "chi_sim", "chi_tra") for lang in langs):
+        text = _CJK_GAP.sub("", text)
+    return text.strip()
+
+
+def pdf_text(pdf, n, rect=None, stop=lambda: False):
+    """Text stored in page n of a PDF ("" if there is none, e.g. a scanned page), lines
+    as on the page. rect: only the characters inside this part of the page (0-1 of its
+    size). stop(): True to give up ("" then)."""
+    doc, _ = pdf_open(pdf)
+    if doc is None or not 0 <= n < doc.pageCount():
+        return ""
+    try:
+        sel = doc.getAllText(n)
+        count = sel.endIndex() if sel.isValid() else 0
+        pt = doc.pagePointSize(n)
+        box = (QRectF(rect.x() * pt.width(), rect.y() * pt.height(),
+                      rect.width() * pt.width(), rect.height() * pt.height()) if rect is not None else None)
+        out, last, space = [], None, False
+        for i in range(count):          # character by character: getAllText has no line breaks
+            if i % 200 == 0 and stop():
+                return ""
+            c = doc.getSelectionAtIndex(n, i, 1)
+            ch, r = c.text(), c.boundingRectangle()
+            if not ch.strip() or r.isEmpty():          # spaces and line ends have no box
+                space = True
+                continue
+            if box is not None and not box.contains(r.center()):
+                space = True
+                continue
+            if last is not None:      # (boxes are the ink of each glyph, gaps vary)
+                if r.center().y() > last.bottom() or r.bottom() < last.top():   # next line
+                    out.append("\n")
+                elif space or r.left() - last.right() > max(r.height(), last.height()):
+                    out.append(" ")
+            out.append(ch)
+            last, space = r, False
+        return ocr_clean("".join(out))
+    except Exception:
+        return ""
+
+
+class OcrSignals(QObject):
+    done = Signal(int, str, str, bool)  # job number, text, error message ("" if none), OCR used
+
+
+class OcrTask(QRunnable):
+    """Reads text in a worker thread. parts, joined by a blank line:
+      ("img", QImage, enlarge, cut)  read with Tesseract (cut: a picked part)
+      ("pdf", pdf, n, rect, rot)     PDF page n (rect: a part, 0-1 of the page, or None):
+                                     its stored text, else the page drawn and read
+    engine_error: why Tesseract can't be used ("" if it can), told only if needed."""
+
+    def __init__(self, job, parts, exe, tessdata, langs, engine_error, signals):
+        super().__init__()
+        self.job, self.parts, self.exe, self.tessdata = job, parts, exe, tessdata
+        self.langs, self.engine_error, self.signals = langs, engine_error, signals
+        self.used_ocr = False
+        self.cancelled = False
+        self._proc = None
+        self._lock = threading.Lock()
+
+    def cancel(self):
+        """Stop at once (kills a running Tesseract); nothing is sent then."""
+        with self._lock:
+            self.cancelled = True
+            proc = self._proc
+        if proc is not None and proc.poll() is None:
+            try:
+                proc.kill()
+            except OSError:
+                pass
+
+    def _tesseract(self, img, enlarge, cut=False):
+        if self.engine_error:
+            raise RuntimeError(self.engine_error)
+        self.used_ocr = True
+        png = ocr_prepare(img, enlarge, cut)
+        cmd = [self.exe] + (["--tessdata-dir", self.tessdata] if self.tessdata else []) + [
+            "stdin", "stdout", "-l", "+".join(self.langs), "--psm", str(OCR_PSM), "--dpi", "300"]
+        flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+        with self._lock:
+            if self.cancelled:
+                return ""
+            self._proc = proc = subprocess.Popen(
+                cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                creationflags=flags)
+        try:
+            out, err = proc.communicate(png, timeout=OCR_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.communicate()
+            raise RuntimeError(tr("ocr_timeout"))
+        if proc.returncode != 0 and not self.cancelled:
+            lines = [ln for ln in err.decode("utf-8", "replace").splitlines() if ln.strip()]
+            raise RuntimeError(lines[-1] if lines else f"exit code {proc.returncode}")
+        return ocr_clean(out.decode("utf-8", "replace"), self.langs)
+
+    def _pdf_part(self, pdf, n, rect, rot):
+        text = pdf_text(pdf, n, rect, lambda: self.cancelled)
+        if text or self.cancelled:
+            return text
+        img = read_pdf_page(pdf, n)                  # a scanned page: read the picture
+        if img.isNull():
+            return ""
+        if rect is not None:
+            w, h = img.width(), img.height()
+            img = img.copy(QRect(int(rect.x() * w), int(rect.y() * h),
+                                 max(1, round(rect.width() * w)), max(1, round(rect.height() * h))))
+        if rot:
+            img = img.transformed(QTransform().rotate(rot))
+        return self._tesseract(img, False, rect is not None)   # (drawn big enough already)
+
+    def run(self):
+        texts, error = [], ""
+        try:
+            for part in self.parts:
+                if self.cancelled:
+                    return
+                if part[0] == "pdf":
+                    texts.append(self._pdf_part(*part[1:]))
+                else:
+                    texts.append(self._tesseract(*part[1:]))
+        except Exception as ex:              # (OSError: tesseract.exe couldn't start)
+            error = str(ex) or type(ex).__name__
+        if self.cancelled:
+            return
+        try:
+            self.signals.done.emit(self.job, "\n\n".join(t for t in texts if t), error, self.used_ocr)
+        except RuntimeError:                 # window already closed
             pass
 
 
@@ -2199,6 +2434,18 @@ class MainWindow(QMainWindow):
         self.signals = LoaderSignals()
         self.signals.image_loaded.connect(self._on_image_loaded)
         self.signals.thumb_loaded.connect(self._on_thumb_loaded)
+        self.ocr_pool = QThreadPool(self)          # text recognition, one at a time
+        self.ocr_pool.setMaxThreadCount(1)
+        self.ocr_signals = OcrSignals()
+        self.ocr_signals.done.connect(self._on_ocr_done)
+        self._ocr_task = None
+        self._ocr_job = 0
+        self._ocr_ok_text = ""         # status line shown when the running job is done
+        self._ocr_engine_error = ""    # why Tesseract can't be used for the running job
+        self.ocr_dlg = None
+        self.ocr_lang = self.settings.value("ocr_lang", "auto")
+        if self.ocr_lang not in OCR_LANGS:
+            self.ocr_lang = "auto"
 
         self.view = ImageView()
         self.view.request_nav.connect(lambda d: self.go(self._step(self.index, d)))
@@ -2367,6 +2614,7 @@ class MainWindow(QMainWindow):
         self._action("Copy", self.copy_photo, ["Ctrl+C"], i18n=False)
         self._action("Rename", self.rename_photo, ["F2"], i18n=False)
         self._action("Show in Explorer", self.show_in_explorer, ["Ctrl+E"], i18n=False)
+        self._action("Recognize text", self.ocr_photo, ["O"], i18n=False)
 
     def eventFilter(self, obj, e):
         # Menu opened by a long press: the right click Windows makes when the finger
@@ -2411,6 +2659,7 @@ class MainWindow(QMainWindow):
         self._build_slide_menu()
         self.m_info = self._menu_action(tr("m_info"), self.show_info, "I")
         self.m_copy = self._menu_action(tr("m_copy"), self.copy_photo, "Ctrl+C")
+        self.m_ocr = self._menu_action(tr("m_ocr"), self.ocr_photo, "O")
         self.m_rotate = self._menu_action(tr("m_rotate"), self.rotate, "R")
         self.m_rotate_left = self._menu_action(tr("m_rotate_left"), self.rotate_left, "L")
         self.m_save_rot = self._menu_action(tr("m_save_rot"), self.save_rotation)
@@ -2451,6 +2700,7 @@ class MainWindow(QMainWindow):
             [("off", "m_tap_off"), ("sides", "m_tap_sides"), ("image", "m_tap_image")],
             lambda v: setattr(self.view, "tap_nav", v))
         self._build_wheel_menu()
+        self._build_ocr_lang_menu()
         self.small_menu = self._radio_menu(
             "m_small", "small_photos", "actual", [("actual", "m_small_actual"), ("fit", "m_small_fit")],
             lambda v: self.view.set_enlarge_small(v == "fit"))
@@ -2554,6 +2804,28 @@ class MainWindow(QMainWindow):
         self.wheel_menu = self._radio_menu("m_wheel", "wheel", "zoom",
                                            [("zoom", "m_wheel_zoom"), ("nav", "m_wheel_nav")], apply)
 
+    def _build_ocr_lang_menu(self):
+        """Settings > Text recognition language: automatic (the program's language) or
+        one of the program's languages; English is always read as well."""
+        sm = self.opt_menu.addMenu(tr("m_ocr_lang"))
+        self._tr_reg(sm.setTitle, "m_ocr_lang")
+        grp = QActionGroup(sm)
+        choices = [("auto", None)] + [(code, label) for code, label in LANGUAGES]
+        for code, label in choices:
+            if label is None:
+                a = QAction(tr("m_ocr_auto"), grp, checkable=True)
+                self._tr_reg(a.setText, "m_ocr_auto")
+            else:
+                a = QAction(label if code == "en" else f"{label} + English", grp, checkable=True)
+            a.setChecked(code == self.ocr_lang)
+
+            def chosen(_=False, code=code):
+                self.ocr_lang = code
+                self.settings.setValue("ocr_lang", code)
+            a.triggered.connect(chosen)
+            sm.addAction(a)
+        self.ocr_lang_menu = sm
+
     def _build_sort_menu(self):
         sm = self.opt_menu.addMenu(tr("m_sort"))
         self._tr_reg(sm.setTitle, "m_sort")
@@ -2631,6 +2903,7 @@ class MainWindow(QMainWindow):
         self.m_info.setEnabled(has)
         self.m_explorer.setEnabled(has)
         self.m_copy.setEnabled(self._print_image() is not None)
+        self.m_ocr.setEnabled(has)
         self.m_wallpaper.setEnabled(self._print_image() is not None)
         single = has and not self.spread                 # two pages shown: no file changes
         self.m_delete.setEnabled(single and not self.pdf)
@@ -2741,8 +3014,10 @@ class MainWindow(QMainWindow):
         self._cancel_thumbs()
         self.thumb_pool.clear()
         if self.pdf and pdf != self.pdf:          # leaving a PDF: let go of its file
+            self._cancel_ocr()
             self.pool.waitForDone()
             self.thumb_pool.waitForDone()
+            self.ocr_pool.waitForDone()
             pdf_release()
         self._thumb_tasks.clear()
         self.cache.clear()
@@ -3398,6 +3673,136 @@ class MainWindow(QMainWindow):
         QGuiApplication.clipboard().setImage(img)
         self.show_toast(tr("copied"))
 
+    # ---- text recognition (OCR) ---------------------------------------------
+    def ocr_photo(self):
+        """Read the text of what is shown (two pages: both). A PDF page that has text
+        in it gives that text; other pages and photos are read with Tesseract."""
+        if not self.files:
+            return
+        parts = []
+        for k in self._unit(self.index):
+            path = self.files[k]
+            rot = self.rotations.get(path, 0)
+            page = pdf_page(path)
+            if page is not None:
+                parts.append(("pdf", page[0], page[1], None, rot))
+                continue
+            e = self.cache.get(path)
+            if e is None:
+                self.show_toast(tr("loading"))
+                return
+            if not e.ok:
+                continue
+            img = e.full
+            parts.append(("img", img.transformed(QTransform().rotate(rot)) if rot else img,
+                          max(img.width(), img.height()) < OCR_ENLARGE_BELOW, False))
+        if not parts:
+            self.show_toast(tr("cannot_open"))
+            return
+        self._start_ocr(parts)
+
+    def _start_ocr(self, parts):
+        """Read the parts (see OcrTask) in the background; the result window shows them."""
+        self._cancel_ocr()
+        exe, data = find_tesseract()
+        langs, error = [], ""
+        if exe is None:
+            error = tr("ocr_no_engine")
+        else:
+            langs, missing = ocr_langs(self.ocr_lang, data)
+            if not langs:
+                error = tr("ocr_no_lang", file=missing)
+        if error and all(p[0] == "img" for p in parts):     # (PDF text may do without)
+            self._show_ocr_result("", error)
+            return
+        self._ocr_engine_error = error
+        names = {OCR_LANGS[c]: label for c, label in LANGUAGES}
+        self._ocr_ok_text = tr("ocr_done", langs=" + ".join(names.get(x, x) for x in langs))
+        self._show_ocr_result("", tr("ocr_reading"), busy=True)
+        task = OcrTask(self._ocr_job, parts, exe, data, langs, error, self.ocr_signals)
+        self._ocr_task = task
+        self.ocr_pool.start(task)
+
+    def _cancel_ocr(self):
+        self._ocr_job += 1                 # whatever is still running is not shown
+        if self._ocr_task is not None:
+            self._ocr_task.cancel()
+            self._ocr_task = None
+            self.ocr_status.setText(tr("ocr_cancelled"))
+            self.ocr_text.setReadOnly(False)
+            self.ocr_text.viewport().setCursor(Qt.CursorShape.IBeamCursor)
+
+    def _on_ocr_done(self, job, text, error, used_ocr):
+        if job != self._ocr_job:
+            return
+        self._ocr_task = None
+        if error and error == self._ocr_engine_error:
+            status = error                          # (said as it is, not "failed: ...")
+        elif error:
+            status = tr("ocr_failed", err=error)
+        elif not text:
+            status = tr("ocr_empty")
+        else:
+            status = self._ocr_ok_text if used_ocr else tr("ocr_from_pdf")
+        self._show_ocr_result(text, status)
+
+    def _ocr_dialog(self):
+        if self.ocr_dlg is None:
+            dlg = QDialog(self)
+            dlg.setWindowTitle(tr("ocr_title"))
+            self._tr_reg(dlg.setWindowTitle, "ocr_title")
+            dlg.resize(560, 600)
+            lay = QVBoxLayout(dlg)
+            self.ocr_status = QLabel()
+            self.ocr_status.setWordWrap(True)
+            self.ocr_status.setStyleSheet("color:#b0b0b0; font-size:13px;")
+            lay.addWidget(self.ocr_status)
+            self.ocr_text = QPlainTextEdit()
+            self.ocr_text.setStyleSheet("QPlainTextEdit { background:#1e1e1e; color:#e6e6e6;"
+                                        " border:1px solid #3a3a3a; font-size:15px; }")
+            # a finger scrolls the text (select with the mouse, or copy it all)
+            QScroller.grabGesture(self.ocr_text.viewport(), QScroller.ScrollerGestureType.TouchGesture)
+            lay.addWidget(self.ocr_text, 1)
+            bb = QDialogButtonBox()
+            self.ocr_copy_btn = bb.addButton(tr("ocr_copy"), QDialogButtonBox.ButtonRole.ActionRole)
+            self._tr_reg(self.ocr_copy_btn.setText, "ocr_copy")
+            self.ocr_copy_btn.setToolTip(tr("ocr_copy_tip"))
+            self._tr_reg(self.ocr_copy_btn.setToolTip, "ocr_copy_tip")
+            self.ocr_copy_btn.clicked.connect(self._ocr_copy)
+            close = bb.addButton(tr("close"), QDialogButtonBox.ButtonRole.RejectRole)
+            self._tr_reg(close.setText, "close")
+            for b in (self.ocr_copy_btn, close):
+                b.setMinimumSize(96, 40)                 # big enough for a finger
+            bb.rejected.connect(dlg.close)
+            lay.addWidget(bb)
+            dlg.finished.connect(lambda _: self._cancel_ocr())   # closing stops the reading
+            self.ocr_dlg = dlg
+        return self.ocr_dlg
+
+    def _show_ocr_result(self, text, status, busy=False):
+        dlg = self._ocr_dialog()
+        self.ocr_status.setText(status)
+        self.ocr_text.setPlainText(text)
+        self.ocr_text.setReadOnly(busy)
+        self.ocr_copy_btn.setEnabled(bool(text))
+        if busy:
+            self.ocr_text.viewport().setCursor(Qt.CursorShape.BusyCursor)
+        else:
+            self.ocr_text.viewport().setCursor(Qt.CursorShape.IBeamCursor)
+        if not dlg.isVisible():
+            dlg.show()
+        dlg.raise_()
+        dlg.activateWindow()
+
+    def _ocr_copy(self):
+        """Copy the selected text, or all of it when nothing is selected."""
+        cur = self.ocr_text.textCursor()
+        text = (cur.selectedText().replace("\u2029", "\n") if cur.hasSelection()
+                else self.ocr_text.toPlainText())
+        if text:
+            QGuiApplication.clipboard().setText(text)
+            self.ocr_status.setText(tr("copied"))
+
     def show_toast(self, text, ms=1500):
         """Short message over the photo."""
         if getattr(self, "_toast", None) is None:
@@ -3566,7 +3971,8 @@ class MainWindow(QMainWindow):
             f"<p><a href='{HOMEPAGE}'>{HOMEPAGE}</a></p>"
             "<p>Copyright © 2026 sukhwan<br>MIT License</p>"
             "<hr>"
-            f"<p>{tr('about_licenses', qt=qVersion(), pyside=PySide6.__version__)}</p>")
+            f"<p>{tr('about_licenses', qt=qVersion(), pyside=PySide6.__version__)}<br>"
+            f"{tr('about_ocr')}</p>")
         box.setText(html.replace("<a href=", "<a style='color:#0b57d0;' href="))
         box.setStandardButtons(QMessageBox.StandardButton.Ok)
         # light box: links are hard to read on the dark theme
@@ -3760,6 +4166,7 @@ class MainWindow(QMainWindow):
             self.settings.setValue("geometry", self.saveGeometry())
         self.pool.clear()
         self.thumb_pool.clear()
+        self._cancel_ocr()
         super().closeEvent(e)
 
 
