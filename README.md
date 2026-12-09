@@ -19,7 +19,7 @@ The program speaks Korean, English, German, Spanish, French, Mongolian, Russian,
 
 ## Controls
 
-The toolbar shows only symbols: 📂 Open, 🖨 Print, 🗑 Delete, ⟲ / ⟳ Rotate, ⤢ Fit, ▦ Thumbnails, 📖 Two pages, ⓘ About, and ⛶ Full screen at the right end (hold the mouse over a button to see what it does). On Windows 10 and 11, Open, Print, Delete, Thumbnails and Two pages are drawn as the white outline icons of Windows (folder, printer, trash can, four squares, open book). All buttons fit even in the smallest window (500 × 400); when the window is too narrow, the photo number and zoom next to ⛶ are hidden.
+The toolbar shows only symbols: 📂 Open, 🖨 Print, 🗑 Delete, ⟲ / ⟳ Rotate, ⤢ Fit, ↔ Fit to width, ▦ Thumbnails, 📖 Two pages, ⓘ About, and ⛶ Full screen at the right end (hold the mouse over a button to see what it does). On Windows 10 and 11, Open, Print, Delete, Thumbnails and Two pages are drawn as the white outline icons of Windows (folder, printer, trash can, four squares, open book). All buttons fit even in the smallest window (500 × 400); when the window is too narrow, the photo number and zoom next to ⛶ are hidden.
 
 | Action | Touch | Mouse / keyboard |
 |---|---|---|
@@ -29,6 +29,7 @@ The toolbar shows only symbols: 📂 Open, 🖨 Print, 🗑 Delete, ⟲ / ⟳ Ro
 | Mouse wheel changes the photo instead of zooming | | Right click > Settings > Mouse wheel > Previous / next photo |
 | Move around a zoomed photo | Drag with one finger | Drag |
 | Zoom ↔ fit to window | Double tap (with Tap to turn: in the middle third, or beside the photo) | Double click (likewise), 0 (fit) |
+| Fit to width (the photo fills the window's width, top first; good for tall scans and webtoons). Stays on for the next photos and when the window changes size; drag up/down or use the wheel to scroll (Ctrl+wheel zooms), swipe sideways for the next photo. ↔ again, ⤢ or any zoom turns it off | ↔; drag up/down; swipe sideways | W, mouse wheel |
 | Small photos: actual size or enlarged to fit the window | Menu > Settings > Small photos | Right click > Settings > Small photos |
 | Rotate 90° right / left (on screen only; turn on **Settings > Save to the file right away when rotating** to also save it to the file) | ⟲ / ⟳ in the toolbar, Menu > Rotate 90° left / right | R (right), L or Shift+R (left) |
 | Save the rotation to the file (JPEG: lossless, only the EXIF orientation changes; PNG / BMP: rewritten) | Menu > Save rotation to file | Right click > Save rotation to file |

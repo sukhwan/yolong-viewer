@@ -182,6 +182,7 @@ TEXT = {
     "rotate_left_tip": ("왼쪽으로 90° 회전 (L)", "Rotate 90° counterclockwise (L)"),
     "rotate_tip": ("오른쪽으로 90° 회전 (R)", "Rotate 90° clockwise (R)"),
     "fit_tip": ("화면에 맞추기 (0)", "Fit to window (0)"),
+    "fit_width_tip": ("폭 맞추기 켜기/끄기 (W)", "Fit to width on/off (W)"),
     "thumbs_tip": ("썸네일 줄 보이기/숨기기 (T)", "Show/hide thumbnails (T)"),
     "fullscreen_tip": ("전체 화면 (F11)", "Full screen (F11)"),
     "spread_tip": ("2장씩 보기 켜기/끄기 (D)", "Two pages side by side on/off (D)"),
@@ -1212,6 +1213,7 @@ class ImageView(QWidget):
     exit_requested = Signal()          # the full screen ✕
     menu_requested = Signal(QPoint)    # right click / long press, global position
     zoom_changed = Signal(float)       # percent of real pixels
+    width_fit_changed = Signal(bool)   # fit to width turned on / off
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -1230,6 +1232,9 @@ class ImageView(QWidget):
         self.scale = 1.0
         self.pan = QPointF()
         self.swipe_dx = 0.0
+        # fit to width: the photo fills the window's width, top first; stays on for the
+        # next photos and when the window changes size, until another zoom
+        self.width_fit = False
 
         self.mode = None            # None | 'swipe' | 'pan' | 'pinch' | 'idle'
         self.wheel_nav = False      # wheel changes the photo instead of zooming
@@ -1338,9 +1343,22 @@ class ImageView(QWidget):
         self.btn_prev.move(12, y)
         self.btn_next.move(self.width() - self.btn_next.width() - 12, y)
         self.btn_close.move(self.width() - self.btn_close.width() - 16, 16)
+        old = e.oldSize()
+        if self.width_fit and self.cur is not None and self.cur.ok:
+            # fit to width: refit, with the same line of the photo at the top of the window
+            _, lh = self._logical_size(self.cur, self.rot)
+            oh = old.height() if old.height() > 0 else self.height()
+            top = (lh * self.scale / 2 - oh / 2 - self.pan.y()) / self.scale
+            s = self.width_scale()
+            changed = s != self.scale
+            self.scale = s
+            self.pan = self._clamp_pan(QPointF(0, lh * s / 2 - self.height() / 2 - top * s), s)
+            if changed:
+                self._emit_zoom()
+            super().resizeEvent(e)
+            return
         # zoomed in at the old size? (at the new, smaller size a fitted photo would look
         # zoomed, e.g. when the bars come back in full screen, and stay too big)
-        old = e.oldSize()
         if old.width() > 0 and old.height() > 0:
             zoomed = (self.cur is not None and self.cur.ok
                       and self.scale > self._fit_for(self.cur, self.rot, old) * 1.01)
@@ -1372,8 +1390,12 @@ class ImageView(QWidget):
         self.has_prev, self.has_next = has_prev, has_next
         self.name = name
         if refit and self.mode not in ("pan", "pinch"):
-            self.scale = self.fit_scale()
-            self.pan = QPointF()
+            if self.width_fit and cur is not None and cur.ok:
+                self.scale = self.width_scale()
+                self.pan = self._width_top(self.scale)
+            else:
+                self.scale = self.fit_scale()
+                self.pan = QPointF()
             self._emit_zoom()
         self._update_buttons()
         self.update()
@@ -1451,6 +1473,28 @@ class ImageView(QWidget):
     def max_scale(self):
         return max(self.fit_scale() * 10, 4.0)
 
+    def width_scale(self):
+        """Scale at which the photo fills the window's width (small photos too)."""
+        lw, _ = self._logical_size(self.cur, self.rot)
+        if self.width() <= 0 or lw <= 0:
+            return self.fit_scale()
+        return min(max(self.width() / lw, self.fit_scale()), self.max_scale())
+
+    def _width_top(self, s):
+        """pan that shows the top of the photo at scale s."""
+        _, lh = self._logical_size(self.cur, self.rot)
+        return QPointF(0, max(0.0, (lh * s - self.height()) / 2))
+
+    def _set_width_fit(self, on):
+        if on != self.width_fit:
+            self.width_fit = on
+            self.width_fit_changed.emit(on)
+
+    def _width_room(self):
+        """Fit to width with nothing to pan sideways: a sideways swipe changes the photo."""
+        lw, _ = self._logical_size(self.cur, self.rot)
+        return self.width_fit and lw * self.scale <= self.width() + 1
+
     def is_zoomed(self):
         return self.cur is not None and self.cur.ok and self.scale > self.fit_scale() * 1.01
 
@@ -1479,6 +1523,7 @@ class ImageView(QWidget):
     def zoom_to(self, s2, anchor=None, animate=False):
         if self.cur is None or not self.cur.ok:
             return
+        self._set_width_fit(False)
         if anchor is None:
             anchor = QPointF(self.width() / 2, self.height() / 2)
         s2 = min(max(s2, self.fit_scale()), self.max_scale())
@@ -1495,6 +1540,32 @@ class ImageView(QWidget):
 
     def fit(self, animate=True):
         self.zoom_to(self.fit_scale(), None, animate)
+
+    def fit_width(self, animate=True):
+        """Fit to width on (top of the photo first), or back to fit to window when on."""
+        if self.cur is None or not self.cur.ok:
+            return
+        if self.width_fit:
+            self.fit(animate)
+            return
+        self._finish_anim()
+        s1 = self.width_scale()
+        p1 = self._width_top(s1)
+        self._set_width_fit(True)
+        if not animate:
+            self.scale, self.pan = s1, p1
+            self._emit_zoom()
+            self.update()
+            return
+        s0, p0 = self.scale, QPointF(self.pan)
+
+        def step(v):
+            self.scale = s0 + (s1 - s0) * v
+            self.pan = p0 + (p1 - p0) * v
+            self._emit_zoom()
+            self.update()
+
+        self._animate(220, step)
 
     def toggle_zoom(self, pos):
         if self.cur is None or not self.cur.ok:
@@ -1544,6 +1615,7 @@ class ImageView(QWidget):
             self._anim = self._anim_step = self._anim_done = None
 
     def _animate_zoom(self, s1, anchor):
+        self._set_width_fit(False)
         s0, p0 = self.scale, QPointF(self.pan)
         p1 = self._pan_for(s1, anchor)
 
@@ -1601,7 +1673,9 @@ class ImageView(QWidget):
         self._tap_pos = QPointF(pos)
 
     def _begin_drag(self, pos, allow_swipe=True, point_id=None):
-        if self.is_zoomed():
+        if allow_swipe and self.is_zoomed() and self._width_room():
+            self.mode = "decide"          # sideways: next photo, up/down: scroll
+        elif self.is_zoomed():
             self.mode = "pan"
         elif allow_swipe:
             self.mode = "swipe"
@@ -1623,6 +1697,11 @@ class ImageView(QWidget):
         while len(self._hist) > 2 and now - self._hist[0][0] > 0.15:
             self._hist.pop(0)
 
+        if self.mode == "decide":
+            m = pos - self._start
+            if m.manhattanLength() <= TAP_MOVE:
+                return
+            self.mode = "swipe" if abs(m.x()) > abs(m.y()) else "pan"
         if self.mode == "pan":
             self.pan = self._clamp_pan(self.pan + d, self.scale)
             self.update()
@@ -1663,6 +1742,7 @@ class ImageView(QWidget):
             self._hold_pos = None
             self.update()
         self.swipe_dx = 0.0
+        self._set_width_fit(False)
         self.mode = "pinch"
         self._tap_valid = False
         c = (a + b) / 2
@@ -1866,8 +1946,12 @@ class ImageView(QWidget):
         if self.mode is not None:
             return
         delta = e.angleDelta().y() or e.pixelDelta().y()
-        zoom = not self.wheel_nav or e.modifiers() & Qt.KeyboardModifier.ControlModifier
-        if delta and zoom:
+        ctrl = e.modifiers() & Qt.KeyboardModifier.ControlModifier
+        zoom = not self.wheel_nav or ctrl
+        if delta and self.width_fit and not ctrl and self.cur is not None and self.cur.ok:
+            self.pan = self._clamp_pan(self.pan + QPointF(0, delta), self.scale)   # scroll
+            self.update()
+        elif delta and zoom:
             self.zoom_by(1.0015 ** delta, e.position())
         elif delta:
             if (delta > 0) != (self._wheel_acc > 0):
@@ -2008,7 +2092,7 @@ class ImageView(QWidget):
 # --------------------------------------------------------------------------
 # Main window
 # --------------------------------------------------------------------------
-SMALL_GLYPHS = {"⟲", "⟳", "⤢", "⛶"}   # toolbar symbols that come out small at the same size
+SMALL_GLYPHS = {"⟲", "⟳", "⤢", "↔", "⛶"}   # toolbar symbols that come out small at the same size
 
 
 ICON_FONTS = ("Segoe Fluent Icons", "Segoe MDL2 Assets")   # Windows 11, Windows 10
@@ -2022,7 +2106,7 @@ def icon_glyph(code, fallback):
         if font in families and QFontMetrics(QFont(font)).inFontUcs4(code):
             return chr(code), font
     return fallback, None
-TOOL_BUTTON_W = 44           # px: all 10 toolbar buttons fit in the smallest window...
+TOOL_BUTTON_W = 40           # px: all 11 toolbar buttons fit in the smallest window...
 MIN_WINDOW = QSize(500, 400)  # ...the photo number and zoom show only when there is room
 
 
@@ -2239,6 +2323,8 @@ class MainWindow(QMainWindow):
         self.act_rotate_left = button("⟲", self.rotate_left, ["L", "Shift+R"], "rotate_left_tip")
         self.act_rotate = button("⟳", self.rotate, ["R"], "rotate_tip")
         button("⤢", lambda: self.view.fit(True), ["0"], "fit_tip")
+        self.act_fit_width = button("↔", self._fit_width, ["W"], "fit_width_tip", checkable=True)
+        self.view.width_fit_changed.connect(self.act_fit_width.setChecked)
         self.act_thumbs = button((0xE8A9, "▦"), self._toggle_thumbs, ["T"], "thumbs_tip",
                                  checkable=True)
         self.act_thumbs.setChecked(self.settings.value("thumbs", True, type=bool))
@@ -3429,6 +3515,10 @@ class MainWindow(QMainWindow):
         for a in self._label_acts:
             if a.isVisible() != show:
                 a.setVisible(show)
+
+    def _fit_width(self):
+        self.view.fit_width(True)
+        self.act_fit_width.setChecked(self.view.width_fit)   # (no photo: stays off)
 
     def _toggle_thumbs(self):
         show = self.act_thumbs.isChecked()
