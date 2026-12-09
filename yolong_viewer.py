@@ -352,6 +352,7 @@ TEXT = {
     "about_ocr": ("글자 인식(OCR)에는 Tesseract(Apache License 2.0)를 사용합니다.",
                   "Text recognition (OCR) uses Tesseract (Apache License 2.0)."),
     "m_ocr": ("글자 인식 (OCR)", "Recognize text (OCR)"),
+    "m_ocr_area": ("영역을 골라 글자 인식", "Recognize text in an area"),
     "m_ocr_lang": ("글자 인식 언어", "Text recognition language"),
     "m_ocr_auto": ("자동 - 프로그램 언어 + English", "Automatic - program language + English"),
     "ocr_title": ("인식한 글자", "Recognized text"),
@@ -370,6 +371,8 @@ TEXT = {
     "ocr_copy": ("복사", "Copy"),
     "ocr_copy_tip": ("고른 글자를 복사합니다 (고른 글자가 없으면 전체)",
                      "Copies the selected text (all of it if nothing is selected)"),
+    "ocr_select_hint": ("읽을 부분을 손가락이나 마우스로 끌어서 고르세요 (Esc: 취소)",
+                        "Drag over the part to read with a finger or the mouse (Esc: cancel)"),
     "ocr_cancelled": ("글자 인식을 취소했습니다", "Text recognition cancelled"),
     "orient_1": ("기본", "Normal"),
     "orient_2": ("좌우 반전", "Mirrored"),
@@ -1449,6 +1452,8 @@ class ImageView(QWidget):
     menu_requested = Signal(QPoint)    # right click / long press, global position
     zoom_changed = Signal(float)       # percent of real pixels
     width_fit_changed = Signal(bool)   # fit to width turned on / off
+    area_selected = Signal(QRectF)     # OCR: part picked, 0-1 of the unrotated picture
+    select_cancelled = Signal()        # OCR: picking a part ended without one
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -1490,6 +1495,10 @@ class ImageView(QWidget):
         self._last = QPointF()
         self._hist = []
         self._btn_touch = None
+
+        self.select_mode = False      # OCR: a drag draws a box instead of moving the photo
+        self._sel = None              # (start, end) of the box being drawn
+        self._sel_id = None           # the finger drawing it
 
         self.tap_nav = "off"          # Settings > Tap to turn: "off", "sides" or "image"
         self._hold_pos = None         # long press: where the "lift for the menu" ring is
@@ -1570,8 +1579,8 @@ class ImageView(QWidget):
         return b
 
     def _update_buttons(self):
-        self.btn_prev.setVisible(self.has_prev)
-        self.btn_next.setVisible(self.has_next)
+        self.btn_prev.setVisible(self.has_prev and not self.select_mode)
+        self.btn_next.setVisible(self.has_next and not self.select_mode)
 
     def resizeEvent(self, e):
         y = (self.height() - self.btn_prev.height()) // 2
@@ -1616,6 +1625,9 @@ class ImageView(QWidget):
         if reset:
             self._cancel_anim()
             self.swipe_dx = 0.0
+            if self.select_mode:                    # another photo: the box is off
+                self.cancel_select()
+                self.select_cancelled.emit()
         if cur is not self.cur:
             self._frame_timer.stop()
             if cur is not None and cur.animated:      # only the shown photo plays
@@ -2060,7 +2072,122 @@ class ImageView(QWidget):
             gpos = self.mapToGlobal(pos.toPoint())
             QTimer.singleShot(MENU_AFTER_HOLD_MS, lambda: self.menu_requested.emit(gpos))
 
+    # ---- OCR: picking a part of the photo --------------------------------
+    def start_select(self):
+        """Next drag (finger or mouse) draws a box; area_selected then gives the part
+        of the photo inside it. Esc, a right click or a mere tap cancels."""
+        self._finish_anim()
+        self._long_press_timer.stop()
+        self._single_tap_timer.stop()
+        self.select_mode = True
+        self._sel = self._sel_id = None
+        self.setCursor(Qt.CursorShape.CrossCursor)
+        self._update_buttons()
+        self.update()
+
+    def cancel_select(self):
+        if not self.select_mode:
+            return
+        self.select_mode = False
+        self._sel = self._sel_id = None
+        self.setCursor(Qt.CursorShape.OpenHandCursor)
+        self._update_buttons()
+        self.update()
+
+    def _select_move(self, pos):
+        if self._sel is not None:
+            self._sel = (self._sel[0], QPointF(pos))
+            self.update()
+
+    def _select_end(self, pos):
+        if self._sel is None:
+            return
+        box = QRectF(self._sel[0], QPointF(pos)).normalized()
+        self.cancel_select()
+        part = self.image_part(box) if box.width() >= 10 and box.height() >= 10 else None
+        if part is not None:
+            self.area_selected.emit(part)
+        else:
+            self.select_cancelled.emit()
+
+    def image_part(self, box):
+        """The part of the shown photo inside `box` (view coordinates) as 0-1 of the
+        unrotated picture, or None if the box misses it."""
+        e = self.cur
+        if e is None or not e.ok:
+            return None
+        iw, ih = e.full.width(), e.full.height()
+        c = self._center()
+        t = QTransform()                     # picture pixel -> view, as _draw_entry draws
+        t.translate(c.x(), c.y())
+        t.rotate(self.rot)
+        t.scale(self.scale, self.scale)
+        t.translate(-iw / 2, -ih / 2)
+        inv, ok = t.inverted()
+        if not ok:
+            return None
+        r = inv.mapRect(box).intersected(QRectF(0, 0, iw, ih))
+        if r.width() < 1 or r.height() < 1:
+            return None
+        return QRectF(r.x() / iw, r.y() / ih, r.width() / iw, r.height() / ih)
+
+    def _select_touch(self, e):
+        t = e.type()
+        pts = e.points()
+        if t == QEvent.Type.TouchBegin:
+            self._touching = True
+            if self._sel is None and pts:          # (more fingers later are ignored)
+                self._sel_id = pts[0].id()
+                self._sel = (pts[0].position(), pts[0].position())
+                self.update()
+        p = next((q for q in pts if q.id() == self._sel_id), None)
+        if t == QEvent.Type.TouchCancel:
+            self.cancel_select()
+            self.select_cancelled.emit()
+        elif p is not None and t != QEvent.Type.TouchBegin:
+            if p.state() == QEventPoint.State.Released:
+                self._select_end(p.position())
+            else:
+                self._select_move(p.position())
+        if t in (QEvent.Type.TouchEnd, QEvent.Type.TouchCancel):
+            self._touching = False
+            self.hold_ended_t = time.perf_counter()   # (Windows' long press right click)
+
+    def _draw_select(self, p):
+        p.save()
+        p.setOpacity(1.0)
+        box = QRectF(*self._sel).normalized() if self._sel is not None else QRectF()
+        shade = QRegion(self.rect())
+        if not box.isEmpty():
+            shade -= QRegion(box.toRect())
+        p.setClipRegion(shade)
+        p.fillRect(self.rect(), QColor(0, 0, 0, 120))   # all but the box a little darker
+        p.setClipping(False)
+        if not box.isEmpty():
+            p.setPen(QPen(QColor("white"), 2, Qt.PenStyle.DashLine))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawRect(box)
+        f = p.font()
+        f.setPointSize(12)
+        p.setFont(f)
+        text = tr("ocr_select_hint")
+        fm = QFontMetrics(f)
+        tw = min(fm.horizontalAdvance(text) + 2, self.width() - 64)
+        flags = Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap
+        th = fm.boundingRect(QRect(0, 0, tw, 1000), flags, text).height()
+        hint = QRectF((self.width() - tw) / 2 - 16, 16, tw + 32, th + 20)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(20, 20, 20, 215))
+        p.drawRoundedRect(hint, 8, 8)
+        p.setPen(QColor("white"))
+        p.drawText(hint, flags, text)
+        p.restore()
+
     def contextMenuEvent(self, e):
+        if self.select_mode:
+            e.accept()                 # (a right click cancels picking a part)
+            return
         if e.reason() == e.Reason.Mouse and (
                 self._touching or time.perf_counter() - self.hold_ended_t < HOLD_CLICK_GUARD):
             return                     # touch uses the long press instead
@@ -2088,6 +2215,9 @@ class ImageView(QWidget):
         return None
 
     def _handle_touch(self, e):
+        if self.select_mode:
+            self._select_touch(e)
+            return
         t = e.type()
         live = [p for p in e.points() if p.state() != QEventPoint.State.Released]
         if t == QEvent.Type.TouchCancel:
@@ -2152,6 +2282,17 @@ class ImageView(QWidget):
         if e.button() in SIDE_BUTTONS:
             e.ignore()                 # mouse back / forward: the window turns the photo
             return
+        if self.select_mode:
+            if self._from_touch(e):
+                return
+            if e.button() == Qt.MouseButton.LeftButton:
+                self._sel = (e.position(), e.position())
+                self.update()
+            elif self._sel is None:     # right click: cancel (and no menu after it)
+                self.hold_ended_t = time.perf_counter()
+                self.cancel_select()
+                self.select_cancelled.emit()
+            return
         if e.button() != Qt.MouseButton.LeftButton or self._from_touch(e):
             return
         self.poke_close_button()
@@ -2167,10 +2308,18 @@ class ImageView(QWidget):
         if not self._from_touch(e) and gp != self._last_mouse_gpos:
             self._last_mouse_gpos = gp     # (Windows also sends moves for a still cursor)
             self.poke_close_button()
+        if self.select_mode:
+            if not self._from_touch(e):
+                self._select_move(e.position())
+            return
         if self._mouse_down and not self._from_touch(e):
             self._update_drag(e.position())
 
     def mouseReleaseEvent(self, e):
+        if self.select_mode:
+            if e.button() == Qt.MouseButton.LeftButton and not self._from_touch(e):
+                self._select_end(e.position())
+            return
         if e.button() != Qt.MouseButton.LeftButton or not self._mouse_down:
             return
         self._mouse_down = False
@@ -2316,6 +2465,8 @@ class ImageView(QWidget):
             p.drawPixmap(0, 0, self._fade_pix)
         if self.overlay and not self._no_overlay:
             self._draw_overlay(p)
+        if self.select_mode:
+            self._draw_select(p)
         if self._hold_pos is not None:              # held long enough: lift for the menu
             p.setOpacity(1.0)
             p.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -2455,6 +2606,8 @@ class MainWindow(QMainWindow):
         self._tr_reg(self.view.btn_close.setToolTip, "exit_fs_tip")
         self.view.menu_requested.connect(self.show_menu)
         self.view.zoom_changed.connect(self._on_zoom)
+        self.view.area_selected.connect(self._ocr_area)
+        self.view.select_cancelled.connect(lambda: self.show_toast(tr("ocr_cancelled")))
 
         self.thumbs = QListWidget()
         self.thumbs.viewport().installEventFilter(self)   # (clicks just after it comes back)
@@ -2615,6 +2768,7 @@ class MainWindow(QMainWindow):
         self._action("Rename", self.rename_photo, ["F2"], i18n=False)
         self._action("Show in Explorer", self.show_in_explorer, ["Ctrl+E"], i18n=False)
         self._action("Recognize text", self.ocr_photo, ["O"], i18n=False)
+        self._action("Recognize text in an area", self.ocr_area, ["Shift+O"], i18n=False)
 
     def eventFilter(self, obj, e):
         # Menu opened by a long press: the right click Windows makes when the finger
@@ -2660,6 +2814,7 @@ class MainWindow(QMainWindow):
         self.m_info = self._menu_action(tr("m_info"), self.show_info, "I")
         self.m_copy = self._menu_action(tr("m_copy"), self.copy_photo, "Ctrl+C")
         self.m_ocr = self._menu_action(tr("m_ocr"), self.ocr_photo, "O")
+        self.m_ocr_area = self._menu_action(tr("m_ocr_area"), self.ocr_area, "Shift+O")
         self.m_rotate = self._menu_action(tr("m_rotate"), self.rotate, "R")
         self.m_rotate_left = self._menu_action(tr("m_rotate_left"), self.rotate_left, "L")
         self.m_save_rot = self._menu_action(tr("m_save_rot"), self.save_rotation)
@@ -2904,6 +3059,7 @@ class MainWindow(QMainWindow):
         self.m_explorer.setEnabled(has)
         self.m_copy.setEnabled(self._print_image() is not None)
         self.m_ocr.setEnabled(has)
+        self.m_ocr_area.setEnabled(self._print_image() is not None)
         self.m_wallpaper.setEnabled(self._print_image() is not None)
         single = has and not self.spread                 # two pages shown: no file changes
         self.m_delete.setEnabled(single and not self.pdf)
@@ -3679,6 +3835,7 @@ class MainWindow(QMainWindow):
         in it gives that text; other pages and photos are read with Tesseract."""
         if not self.files:
             return
+        self.view.cancel_select()
         parts = []
         for k in self._unit(self.index):
             path = self.files[k]
@@ -3700,6 +3857,34 @@ class MainWindow(QMainWindow):
             self.show_toast(tr("cannot_open"))
             return
         self._start_ocr(parts)
+
+    def ocr_area(self):
+        """Let the user draw a box over the part of the photo to read."""
+        if self._print_image() is None:
+            if self.files:
+                self.show_toast(tr("loading"))
+            return
+        self.view.start_select()
+        self.activateWindow()          # Esc here, not in the result window
+        self.view.setFocus()
+
+    def _ocr_area(self, r):
+        """Read the part r (0-1 of the shown, unrotated picture) the user picked."""
+        e = self.view.cur
+        if e is None or not e.ok or not self.files:
+            return
+        page = pdf_page(self.files[self.index]) if not self.spread else None
+        if page is not None:
+            self._start_ocr([("pdf", page[0], page[1], r, self.view.rot)])
+            return
+        img = e.full
+        w, h = img.width(), img.height()
+        box = QRect(int(r.left() * w), int(r.top() * h),
+                    max(1, round(r.width() * w)), max(1, round(r.height() * h))).intersected(img.rect())
+        crop = img.copy(box)
+        if self.view.rot:
+            crop = crop.transformed(QTransform().rotate(self.view.rot))
+        self._start_ocr([("img", crop, max(w, h) < OCR_ENLARGE_BELOW, True)])
 
     def _start_ocr(self, parts):
         """Read the parts (see OcrTask) in the background; the result window shows them."""
@@ -4073,7 +4258,10 @@ class MainWindow(QMainWindow):
         self.slide_timer.start(self.slide_seconds * 1000)
 
     def _escape(self):
-        if self._slide_on:
+        if self.view.select_mode:
+            self.view.cancel_select()
+            self.show_toast(tr("ocr_cancelled"))
+        elif self._slide_on:
             self.stop_slideshow()
         elif self.isFullScreen():
             self.toggle_fullscreen()

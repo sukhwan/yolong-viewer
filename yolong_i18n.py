@@ -191,6 +191,7 @@ TRANSLATIONS["de"] = {
     "orient_8": "90° gegen den Uhrzeigersinn",
     "about_ocr": "Die Texterkennung (OCR) verwendet Tesseract (Apache License 2.0).",
     "m_ocr": "Text erkennen (OCR)",
+    "m_ocr_area": "Text in einem Bereich erkennen",
     "m_ocr_lang": "Sprache der Texterkennung",
     "m_ocr_auto": "Automatisch - Programmsprache + English",
     "ocr_title": "Erkannter Text",
@@ -204,6 +205,7 @@ TRANSLATIONS["de"] = {
     "ocr_no_lang": "Die Texterkennungsdaten für diese Sprache fehlen: {file}",
     "ocr_copy": "Kopieren",
     "ocr_copy_tip": "Kopiert den markierten Text (alles, wenn nichts markiert ist)",
+    "ocr_select_hint": "Ziehen Sie mit dem Finger oder der Maus über den zu lesenden Bereich (Esc: Abbrechen)",
     "ocr_cancelled": "Texterkennung abgebrochen",
 }
 
@@ -373,6 +375,7 @@ TRANSLATIONS["fr"] = {
     "orient_8": "90° sens antihoraire",
     "about_ocr": "La reconnaissance de texte (OCR) utilise Tesseract (Apache License 2.0).",
     "m_ocr": "Reconnaître le texte (OCR)",
+    "m_ocr_area": "Reconnaître le texte d'une zone",
     "m_ocr_lang": "Langue de la reconnaissance de texte",
     "m_ocr_auto": "Automatique - langue du programme + English",
     "ocr_title": "Texte reconnu",
@@ -386,6 +389,7 @@ TRANSLATIONS["fr"] = {
     "ocr_no_lang": "Les données de reconnaissance de texte de cette langue sont absentes : {file}",
     "ocr_copy": "Copier",
     "ocr_copy_tip": "Copie le texte sélectionné (tout le texte si rien n'est sélectionné)",
+    "ocr_select_hint": "Faites glisser le doigt ou la souris sur la zone à lire (Échap : annuler)",
     "ocr_cancelled": "Reconnaissance de texte annulée",
 }
 
@@ -555,6 +559,7 @@ TRANSLATIONS["es"] = {
     "orient_8": "90° en sentido antihorario",
     "about_ocr": "El reconocimiento de texto (OCR) usa Tesseract (Apache License 2.0).",
     "m_ocr": "Reconocer texto (OCR)",
+    "m_ocr_area": "Reconocer texto de una zona",
     "m_ocr_lang": "Idioma del reconocimiento de texto",
     "m_ocr_auto": "Automático - idioma del programa + English",
     "ocr_title": "Texto reconocido",
@@ -568,6 +573,7 @@ TRANSLATIONS["es"] = {
     "ocr_no_lang": "Faltan los datos de reconocimiento de texto de este idioma: {file}",
     "ocr_copy": "Copiar",
     "ocr_copy_tip": "Copia el texto seleccionado (todo si no hay nada seleccionado)",
+    "ocr_select_hint": "Arrastre el dedo o el ratón sobre la zona que quiere leer (Esc: cancelar)",
     "ocr_cancelled": "Reconocimiento de texto cancelado",
 }
 
@@ -735,6 +741,7 @@ TRANSLATIONS["ru"] = {
     "orient_8": "90° против часовой",
     "about_ocr": "Для распознавания текста (OCR) используется Tesseract (Apache License 2.0).",
     "m_ocr": "Распознать текст (OCR)",
+    "m_ocr_area": "Распознать текст в области",
     "m_ocr_lang": "Язык распознавания текста",
     "m_ocr_auto": "Автоматически - язык программы + English",
     "ocr_title": "Распознанный текст",
@@ -748,6 +755,7 @@ TRANSLATIONS["ru"] = {
     "ocr_no_lang": "Нет данных распознавания для этого языка: {file}",
     "ocr_copy": "Копировать",
     "ocr_copy_tip": "Копирует выделенный текст (весь текст, если ничего не выделено)",
+    "ocr_select_hint": "Проведите пальцем или мышью по области, которую нужно прочитать (Esc: отмена)",
     "ocr_cancelled": "Распознавание текста отменено",
 }
 
@@ -915,6 +923,7 @@ TRANSLATIONS["mn"] = {
     "orient_8": "Цагийн зүүний эсрэг 90°",
     "about_ocr": "Текст таних (OCR) үйлдэлд Tesseract (Apache License 2.0)-ийг ашигладаг.",
     "m_ocr": "Текст таних (OCR)",
+    "m_ocr_area": "Хэсэг сонгож текст таних",
     "m_ocr_lang": "Текст таних хэл",
     "m_ocr_auto": "Автомат - программын хэл + English",
     "ocr_title": "Танисан текст",
@@ -928,6 +937,7 @@ TRANSLATIONS["mn"] = {
     "ocr_no_lang": "Энэ хэлний текст таних өгөгдөл алга: {file}",
     "ocr_copy": "Хуулах",
     "ocr_copy_tip": "Сонгосон текстийг хуулна (юу ч сонгоогүй бол бүгдийг)",
+    "ocr_select_hint": "Унших хэсгээ хуруу эсвэл хулганаар чирч сонгоно уу (Esc: цуцлах)",
     "ocr_cancelled": "Текст танихыг цуцаллаа",
 }
 
@@ -1094,6 +1104,7 @@ TRANSLATIONS["ja"] = {
     "orient_8": "反時計回りに90°",
     "about_ocr": "文字認識 (OCR) には Tesseract (Apache License 2.0) を使用しています。",
     "m_ocr": "文字認識 (OCR)",
+    "m_ocr_area": "範囲を選んで文字認識",
     "m_ocr_lang": "文字認識の言語",
     "m_ocr_auto": "自動 - プログラムの言語 + English",
     "ocr_title": "認識した文字",
@@ -1107,6 +1118,7 @@ TRANSLATIONS["ja"] = {
     "ocr_no_lang": "この言語の文字認識データがありません: {file}",
     "ocr_copy": "コピー",
     "ocr_copy_tip": "選択した文字をコピーします (選択がなければすべて)",
+    "ocr_select_hint": "読み取る部分を指またはマウスでドラッグして選んでください (Esc: キャンセル)",
     "ocr_cancelled": "文字認識をキャンセルしました",
 }
 
@@ -1273,6 +1285,7 @@ TRANSLATIONS["zh-hans"] = {
     "orient_8": "逆时针 90°",
     "about_ocr": "文字识别（OCR）使用 Tesseract（Apache License 2.0）。",
     "m_ocr": "文字识别（OCR）",
+    "m_ocr_area": "选择区域识别文字",
     "m_ocr_lang": "文字识别语言",
     "m_ocr_auto": "自动 - 程序语言 + English",
     "ocr_title": "识别的文字",
@@ -1286,6 +1299,7 @@ TRANSLATIONS["zh-hans"] = {
     "ocr_no_lang": "缺少此语言的文字识别数据：{file}",
     "ocr_copy": "复制",
     "ocr_copy_tip": "复制选中的文字（未选中时复制全部）",
+    "ocr_select_hint": "用手指或鼠标拖动，选择要识别的部分（Esc：取消）",
     "ocr_cancelled": "已取消文字识别",
 }
 
@@ -1452,6 +1466,7 @@ TRANSLATIONS["zh-hant"] = {
     "orient_8": "逆時針 90°",
     "about_ocr": "文字辨識（OCR）使用 Tesseract（Apache License 2.0）。",
     "m_ocr": "文字辨識（OCR）",
+    "m_ocr_area": "選取範圍辨識文字",
     "m_ocr_lang": "文字辨識語言",
     "m_ocr_auto": "自動 - 程式語言 + English",
     "ocr_title": "辨識的文字",
@@ -1465,5 +1480,6 @@ TRANSLATIONS["zh-hant"] = {
     "ocr_no_lang": "缺少此語言的文字辨識資料：{file}",
     "ocr_copy": "複製",
     "ocr_copy_tip": "複製選取的文字（未選取時複製全部）",
+    "ocr_select_hint": "用手指或滑鼠拖曳，選取要辨識的部分（Esc：取消）",
     "ocr_cancelled": "已取消文字辨識",
 }
